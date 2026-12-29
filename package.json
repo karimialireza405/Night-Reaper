@@ -1,18 +1,20 @@
 {
-  "name":"night-reaper",
-  "description":"Single-player aerial arcade game over a procedural desert outpost",
-  "private":true,
-  "version":"0.1.0",
-  "type":"module",
-  "scripts":{
-    "dev":"vite",
-    "typecheck":"tsc --noEmit",
-    "test":"node --test tests/*.test.mjs",
-    "build":"npm run typecheck && vite build",
-    "preview":"vite preview",
-    "smoke":"node tests/browser.mjs"
+  "name": "night-reaper",
+  "description": "Single-player aerial arcade game over a procedural desert outpost",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.mjs",
+    "build": "npm run typecheck && vite build",
+    "preview": "vite preview",
+    "smoke": "node tests/browser.mjs"
   },
-  "engines":{"node":">=22.13"},
+  "engines": {
+    "node": ">=22.18"
+  },
   "dependencies": {
     "@fontsource/barlow-condensed": "^6.0.1",
     "@fontsource/ibm-plex-mono": "^6.0.1",

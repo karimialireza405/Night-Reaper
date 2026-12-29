@@ -66,13 +66,17 @@ const armor = new THREE.MeshLambertMaterial({
   vertexColors: true,
   map: fieldPaint(),
 });
+const truckPaint = armor.clone();
+const turretPaint = armor.clone();
 const engine = new THREE.MeshLambertMaterial({ vertexColors: true });
 const soldier = new THREE.MeshLambertMaterial({ vertexColors: true });
 const boots = new THREE.MeshLambertMaterial({ vertexColors: true });
 const burnt = new THREE.MeshLambertMaterial({ vertexColors: true });
 
 export function setThermal(on: boolean) {
-  armor.emissive.setScalar(on ? 0.29 : 0);
+  armor.emissive.setScalar(on ? 0.185 : 0);
+  turretPaint.emissive.setScalar(on ? 0.34 : 0);
+  truckPaint.emissive.setScalar(on ? 0.1 : 0);
   engine.emissive.setScalar(on ? 2 : 0);
   soldier.emissive.setScalar(on ? 2 : 0);
   boots.emissive.setScalar(on ? 0.81 : 0);
@@ -229,9 +233,9 @@ function tankModel() {
   turret.box(0, 1.91, 0.02, 3.22, 0.84, 3.84, 0xa49b73, 2.64, 3.44, -0.16, 0.5);
   turret.box(0, 2.08, -1.92, 2.47, 0.45, 0.65, dark);
   turret.box(0, 2.07, 1.72, 0.8, 0.56, 0.63, dark);
-  turret.cylinder(0, 2.08, 3.91, 0.102, 4.35, 0x6d6a53, "z");
-  turret.cylinder(0, 2.08, 3.74, 0.147, 0.74, paint, "z");
-  turret.cylinder(0, 2.08, 6.06, 0.137, 0.35, steel, "z");
+  turret.cylinder(0, 2.08, 3.91, 0.145, 4.35, 0x6d6a53, "z");
+  turret.cylinder(0, 2.08, 3.74, 0.18, 0.74, paint, "z");
+  turret.cylinder(0, 2.08, 6.06, 0.166, 0.35, steel, "z");
   for (const s of [-1, 1]) {
     turret.cylinder(s * 0.67, 2.36, -0.52, 0.46, 0.12, dark, "y", 10);
     turret.cylinder(s * 0.67, 2.44, -0.52, 0.37, 0.075, paint, "y", 10);
@@ -316,6 +320,26 @@ function infantryModel() {
   leg.box(0, -0.38, 0, 0.2, 0.79, 0.24, 0x6d644c);
   leg.box(0, -0.8, 0.046, 0.2, 0.19, 0.34, 0x3a3528);
   return [body.build(), leg.build()];
+}
+
+// Silhouette models preserve hot areas and the gait in wide shots, where
+// full tread links, visors and other subpixel triangles waste fill time.
+function silhouettes() {
+  const hull = new Parts(),
+    turret = new Parts(),
+    lorry = new Parts(),
+    man = new Parts(),
+    foot = new Parts();
+  hull.box(0, 0.84, 0, 3.55, 1.42, 7.1, 0x94896b, 3.4, 6.6, -0.2);
+  turret.box(0, 1.92, 0, 3.15, 0.85, 3.9, 0xa49b73, 2.7, 3.6);
+  turret.box(0, 2.1, 3.8, 0.34, 0.3, 4.7, 0x696950);
+  lorry.box(0, 1.22, 0, 2.6, 1.68, 8, 0x5d5e43);
+  lorry.box(0, 2.42, -1.58, 2.67, 1.38, 5.04, 0x9f936e, 2.36, 5);
+  lorry.box(0, 2.24, 2.1, 2.4, 1.07, 1.95, 0x414836);
+  man.box(0, 1.19, 0.08, 0.68, 0.68, 0.48, 0x94896b, 0.8, 0.42);
+  man.box(0, 1.67, 0.02, 0.36, 0.38, 0.38, 0x797557);
+  foot.box(0, -0.39, 0, 0.2, 0.9, 0.24, 0x6d644c);
+  return [hull, turret, lorry, man, foot].map((part) => part.build());
 }
 
 function wreckModel() {
@@ -481,10 +505,10 @@ export function units(scene: THREE.Scene) {
   const tanks = [
     batch(chassis, armor, 200, "Armor"),
     batch(power, engine, 200, "Engine decks"),
-    batch(gun, armor, 200, "Turrets"),
+    batch(gun, turretPaint, 200, "Turrets"),
   ];
   const trucks = [
-    batch(cargo, armor, 100, "Logistics"),
+    batch(cargo, truckPaint, 100, "Logistics"),
     batch(hood, engine, 100, "Truck engines"),
   ];
   const shadowPlane = new THREE.PlaneGeometry(5.96, 10.42).rotateX(
@@ -499,6 +523,15 @@ export function units(scene: THREE.Scene) {
     batch(torso, soldier, 2000, "Patrol"),
     batch(leg, boots, 4000, "Gait"),
     batch(footPlane, contact, 2000, "Patrol shadows"),
+  ];
+  const reduced = silhouettes();
+  const full = [chassis, gun, cargo, torso, leg];
+  const scalable = [
+    tanks[0],
+    tanks[2],
+    trucks[0],
+    footMeshes[0],
+    footMeshes[1],
   ];
   function vehicle(
     kind: "tank" | "truck",
@@ -522,7 +555,7 @@ export function units(scene: THREE.Scene) {
           Math.floor(random() * 5)
         ],
       ),
-      turretYaw: (random() - 0.5) * (moving ? 0.16 : 0.53),
+      turretYaw: (random() - 0.5) * (moving ? 0.21 : 1.12),
       destroy() {
         if (car.dead) return;
         car.dead = true;
@@ -601,7 +634,7 @@ export function units(scene: THREE.Scene) {
         groups.push(group);
         const loose = random() < 0.55;
         for (let slot = 0; slot < 25; slot++) {
-          const jitter = loose ? 1.45 : 0.38;
+          const jitter = loose ? 2.45 : 0.52;
           const x =
             cx +
             (squad - 1.5) * 18.7 +
@@ -666,8 +699,16 @@ export function units(scene: THREE.Scene) {
   const dynamic = [...vehicles, vehicleShade, ...footMeshes];
   // Simulate everyone, but only submit visible instances. Rendering slots
   // are temporary and do not determine object identity or mission state.
-  function update(dt: number, time: number, camera?: THREE.Camera) {
+  function update(
+    dt: number,
+    time: number,
+    camera?: THREE.PerspectiveCamera,
+    quality = 2,
+  ) {
     dirty.clear();
+    const wide = camera && camera.fov > [12, 22, 36, 46][quality];
+    const models = wide ? reduced : full;
+    for (let i = 0; i < models.length; i++) scalable[i].geometry = models[i];
     if (camera) {
       camera.updateMatrixWorld();
       frustum.setFromProjectionMatrix(
