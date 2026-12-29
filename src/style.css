@@ -1,0 +1,121 @@
+@import '@fontsource/barlow-condensed/latin-700.css';
+@import '@fontsource/barlow-condensed/latin-800-italic.css';
+@import '@fontsource/ibm-plex-mono/latin-500.css';
+:root{--accent:#ffc454;--edge:clamp(20px,2.7vw,65px);--type:'Barlow Condensed',Arial,sans-serif;--line:1px solid #e8f4ff4a;color:#f5f8fa;font:500 13px 'IBM Plex Mono',monospace;background:#0b0e11;user-select:none;touch-action:none}
+*{box-sizing:border-box}
+body,h1,h2,p{margin:0}
+body{overflow:hidden;text-shadow:0 1px 5px #000b}
+button,select{cursor:pointer;background:transparent;color:inherit;font:inherit;border:none;text-shadow:inherit;padding:0}
+button:hover,button:focus-visible{color:var(--accent)}
+svg{width:20px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linejoin:round;stroke-linecap:round}
+#world,#overlay,#glass,#load,#dialog{position:fixed;inset:0;width:100%;height:100%}
+#world{cursor:none}
+#overlay,#glass,header,.mission,.points,#hit{pointer-events:none}
+#glass{background:linear-gradient(180deg,#04090ee8 0%,#04090e47 11%,transparent 23%,transparent 68%,#04090e61 82%,#04090ef0 100%)}
+header,.brand,.tools,.rec,.op,.mission p,.name,footer,footer span,footer button,#vision,.actions,label{display:flex;align-items:center}
+header{position:fixed;top:24px;left:var(--edge);right:var(--edge);justify-content:space-between}
+.brand{gap:12px}
+.brand svg{color:var(--accent);width:64px;stroke:none;fill:currentColor}
+h1{font:italic 800 29px/.95 var(--type);letter-spacing:.5px}
+h1 span{color:var(--accent)}
+.tools{gap:14px;pointer-events:auto}
+.tools button{display:grid;place-items:center;width:34px;height:34px}
+.rec{gap:9px;letter-spacing:1.7px;font-size:12px;border-right:var(--line);padding-right:22px;margin-right:4px}
+.rec i{width:8px;height:8px;background:#ff584b;border-radius:50%;box-shadow:0 0 10px #ff433e66}
+.mission{position:fixed;left:var(--edge);top:100px;width:210px}
+.op{color:var(--accent);font-size:11px;letter-spacing:2.4px;gap:8px}
+.op i{display:inline-block;width:15px;height:10px;transform:skewX(-22deg);background:repeating-linear-gradient(90deg,currentColor 0 3px,transparent 3px 6px)}
+.name{font:bold 30px/1.35 var(--type);letter-spacing:1px;justify-content:space-between;margin-bottom:10px;border-bottom:var(--line);padding-bottom:6px}
+time{font:500 15px 'IBM Plex Mono',monospace;letter-spacing:0}
+.mission p{margin:7px 0;gap:9px;font-size:13px}
+.mission svg{width:17px;color:var(--accent)}
+.mission b{margin-left:auto;font-weight:500}
+.points{position:fixed;right:var(--edge);top:100px;text-align:right}
+.points span{font-size:11px;letter-spacing:2.4px;color:var(--accent)}
+.points strong{display:block;font:700 29px/1.35 var(--type);letter-spacing:2px}
+#zoom{position:fixed;right:var(--edge);top:49%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:10px;width:34px}
+#zoom button{font:20px monospace;border:var(--line);background:#07101975;width:29px;height:29px}
+#zoom b{font-weight:500;color:var(--accent);font-size:14px}
+.track{width:12px;height:101px;background:repeating-linear-gradient(180deg,#ffffff98 0 1px,transparent 1px 10px);position:relative}
+.track i{position:absolute;height:3px;left:-4px;right:-4px;background:var(--accent)}
+#map{position:fixed;left:var(--edge);bottom:42px;width:clamp(146px,15vw,248px);aspect-ratio:4/3;background:#081016bf;border:var(--line);box-shadow:0 4px 20px #0004}
+#map canvas{display:block;width:100%;height:100%}
+#map i{position:absolute;top:3px;right:6px;font-style:normal;font-size:11px}
+#guns{display:flex;gap:7px;position:fixed;left:50%;transform:translateX(-50%);bottom:68px}
+.gun{border:1px solid #cddbe345;background:linear-gradient(110deg,#0b1014db,#10171bcc);width:clamp(140px,12vw,202px);padding:10px 12px 8px;position:relative;text-align:left}
+.gun.active{color:var(--accent);background:linear-gradient(120deg,#46351aef,#221f18eb);border-color:#ffc454d9;box-shadow:inset 0 2px var(--accent)}
+.gun div{display:flex;align-items:center;gap:9px}
+.gun .ammo{justify-content:space-between;margin-top:3px}
+.gun svg{width:56px;stroke:none;fill:currentColor}
+.gun b{font:700 24px/1.1 var(--type)}
+.gun small{font-size:11px;opacity:.85}
+.gun em{font-size:13px;font-style:normal}
+.gun i{display:block;position:absolute;left:0;bottom:0;height:2px;background:currentColor}
+kbd{font:inherit;border:1px solid #b7c1c970;padding:1px 5px;border-radius:3px;font-size:11px;line-height:1.45}
+.active kbd{background:var(--accent);color:#171410;text-shadow:none;border-color:transparent}
+#vision{position:fixed;right:var(--edge);bottom:68px;gap:12px;font-size:14px;background:#0b1014c9;border:var(--line);padding:11px 15px;letter-spacing:1px}
+#vision svg{color:var(--accent)}
+footer{position:fixed;bottom:21px;left:50%;transform:translateX(-50%);gap:24px;white-space:nowrap;font-size:11px;color:#d4dde2;letter-spacing:.8px}
+footer span,footer button{gap:7px}
+footer svg{width:15px}
+#hit{position:fixed;color:var(--accent);font-weight:bold;font-size:15px}
+#touch,.touch-help,[hidden]{display:none!important}
+#dialog,#load{display:grid;place-items:center;background:#060b11a6;backdrop-filter:blur(8px);z-index:4}
+#dialog section{width:min(418px,96%);padding:29px;background:#0c1217f7;border:var(--line);border-top:3px solid var(--accent);max-height:95dvh;overflow:auto;touch-action:pan-y}
+h2,#load strong{font:italic 800 45px var(--type);margin:7px 0}
+#brief,.touch-help{font:14px/1.95 Tahoma,sans-serif;margin:12px 0;color:#d5dde0}
+.keys{display:grid;grid-template-columns:1fr auto;gap:10px;font-size:12px;margin:17px 0}
+.keys b{font-weight:500;text-align:right;color:var(--accent)}
+label{justify-content:space-between;font-size:12px;border-block:var(--line);padding:14px 0}
+select{background:#192328;border:var(--line);padding:4px 8px}
+.actions{margin-top:20px;gap:10px}
+.actions button{border:var(--line);padding:11px;flex:1}
+#resume{background:var(--accent);color:black;text-shadow:none}
+#load{background:#090e13;align-content:center;gap:12px}
+#load small{letter-spacing:3px;color:var(--accent)}
+progress{accent-color:var(--accent);width:160px;height:4px}
+@media(pointer:coarse){
+ #touch{display:block!important;position:fixed;bottom:124px;right:var(--edge);width:70px;height:70px;border-radius:50%;border:1px solid var(--accent);color:var(--accent);background:#221d15b3}
+ .touch-help{display:block!important}
+ footer,.keys{display:none}
+}
+@media(max-width:950px),(max-height:620px){
+ :root{--edge:16px}
+ header{top:12px}
+ h1{font-size:22px}
+ .brand{gap:6px}
+ .brand svg{width:43px}
+ .tools{gap:5px}
+ .mission,.points{top:64px}
+ .mission{width:164px}
+ .mission p,time{font-size:11px;margin:3px 0}
+ .name,.points strong{font-size:22px;margin-bottom:5px;padding:0}
+ .gun{padding:7px 8px;width:108px}
+ .gun b{font-size:20px}
+ .gun small{font-size:9px}
+ .gun em{font-size:11px}
+ #guns,#vision,#map{bottom:18px}
+ #vision{padding:9px;gap:6px;font-size:12px}
+ #map{width:128px}
+ footer,.track,.rec{display:none}
+}
+@media(max-width:680px){
+ #guns{bottom:14px}
+ #map{bottom:96px;width:106px}
+ #vision{bottom:96px}
+ #vision kbd{display:none}
+ #touch{bottom:149px}
+ .points{top:69px}
+ .tools button{width:30px}
+ .gun{width:min(30vw,117px)}
+ .gun svg{width:44px}
+}
+@media(max-height:500px){
+ .mission{top:54px}
+ .mission .op,.points,#vision kbd{display:none}
+ #zoom{flex-direction:row;width:auto;top:74px}
+ #touch{bottom:70px;width:57px;height:57px}
+ #map{width:104px}
+ #guns{gap:4px}
+ .gun{width:99px}
+}
