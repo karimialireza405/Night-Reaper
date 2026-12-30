@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { crowd, patrol, stride, type Foot, type Footprint } from "./crowd.ts";
+import { blockCenter, clearings, regions } from "./regions.ts";
 import { wake } from "./wake.ts";
 
 export type Unit = {
@@ -802,7 +803,14 @@ type Vehicle = Unit & {
 
 // Measure the route by arc length. Vehicles maintain their intervals while
 // negotiating the rounded corners, and queue behind a wreck if blocked.
-function circuit(width: number, depth: number, radius: number, cruise: number) {
+function circuit(
+  width: number,
+  depth: number,
+  radius: number,
+  cruise: number,
+  originX = 0,
+  originZ = 0,
+) {
   const horizontal = 2 * (width - radius),
     vertical = 2 * (depth - radius);
   const curve = (Math.PI * radius) / 2;
@@ -833,8 +841,8 @@ function circuit(width: number, depth: number, radius: number, cruise: number) {
       yaw = -d;
     }
     const heading = yaw + (sign < 0 ? Math.PI : 0);
-    car.x = x * sign + Math.cos(heading) * car.offset;
-    car.z = z * sign - Math.sin(heading) * car.offset;
+    car.x = originX + x * sign + Math.cos(heading) * car.offset;
+    car.z = originZ + z * sign - Math.sin(heading) * car.offset;
     car.yaw = heading + car.lean;
   }
   function advance(dt: number, alert: boolean) {
@@ -934,7 +942,7 @@ export function units(scene: THREE.Scene, buildings: Footprint[] = []) {
     const mesh = new THREE.InstancedMesh(geometry, material, count);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.name = name;
-    mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 320);
+    mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 820);
     scene.add(mesh);
     return mesh;
   }
@@ -1179,12 +1187,28 @@ export function units(scene: THREE.Scene, buildings: Footprint[] = []) {
     }
   }
 
+  // Reassign every third vehicle from the outer ring without disturbing
+  // the spacing or deterministic starting positions of the other convoys.
+  const outer = roads[0];
+  const transfers: Vehicle[] = [];
+  for (let i = outer.cars.length - 1; i >= 0; i--)
+    if (i % 3 === 2) transfers.push(...outer.cars.splice(i, 1));
+  for (const { x, z } of regions.slice(1)) {
+    const road = circuit(142.8, 88.8, 9, outer.cruise, x, z);
+    roads.push(road);
+    for (let i = 0; i < 5; i++) {
+      const car = transfers.pop()!;
+      car.distance = ((i + car.phase / 12) * road.length) / 5;
+      road.cars.push(car);
+    }
+  }
+
   const groups: ReturnType<typeof patrol>[] = [];
   const infantry: Foot[] = [];
   for (let col = 0; col < 5; col++)
     for (let row = 0; row < 4; row++) {
-      const cx = col * 96 - 192;
-      const cz = row * 90 - 135;
+      const { x: cx, z: cz } = blockCenter(col, row);
+      const [campX, campZ] = clearings[row][col];
       const alternate = (col + row * 2) % 3 === 1;
       const centerZ = cz + (alternate ? 13.5 : 28.5);
       const yaw = alternate ? 0 : Math.PI;
@@ -1199,7 +1223,7 @@ export function units(scene: THREE.Scene, buildings: Footprint[] = []) {
         const truck = (j + truckSlot) % count < 3;
         const bay = j < split ? j : j + bays - count;
         const bank = j < split ? 1 : -1;
-        vehicle(
+        const parked = vehicle(
           truck ? "truck" : "tank",
           cx -
             35 +
@@ -1215,6 +1239,13 @@ export function units(scene: THREE.Scene, buildings: Footprint[] = []) {
             (random() < 0.23 ? Math.PI : 0),
           false,
         );
+        // Leave gaps between vehicles in the yard. Outlying groups use
+        // short staggered rows with a separate heading in each clearing.
+        if ((j + row + col) % 3 === 0) {
+          parked.x = campX + (j - count / 2) * 4.6;
+          parked.z = campZ + 8 + Math.sin(j * 1.6) * 4;
+          parked.yaw += col * 0.68 + row;
+        }
       }
       // Twenty patrols per row, dispersed between crowded staging yards and
       // smaller groups. Alternate loose clusters, ranks and chevrons.
@@ -1232,9 +1263,12 @@ export function units(scene: THREE.Scene, buildings: Footprint[] = []) {
         const skew = (random() - 0.5) * 0.49;
         const lanes =
           style === 0 ? 5 : 5 + Math.floor(random() * (squads > 4 ? 2 : 4));
+        const detached = squad === 0 || (squad === squads - 1 && squads > 3);
+        const homeX = detached ? campX : cx,
+          homeZ = detached ? campZ - 10 : centerZ;
         const slotX =
-          cx + (squad - (squads - 1) * 0.5) * width + (random() - 0.5) * 2;
-        const slotZ = centerZ + (random() - 0.5) * 2.65;
+          homeX + (squad - (squads - 1) * 0.5) * width + (random() - 0.5) * 2;
+        const slotZ = homeZ + (random() - 0.5) * (detached ? 6 : 2.65);
         const spacing = Math.min((width - 2) / lanes, 1.52 + random() * 0.77);
         for (let slot = 0; slot < 25; slot++) {
           const jitter = style === 0 ? 0.37 : style === 1 ? 0.86 : 1.76;
@@ -1271,8 +1305,8 @@ export function units(scene: THREE.Scene, buildings: Footprint[] = []) {
             group,
             startX: x,
             startZ: z,
-            boundsX: cx,
-            boundsZ: centerZ,
+            boundsX: homeX,
+            boundsZ: homeZ,
             destinationX: x,
             destinationZ: z,
             wait: random() * 2,

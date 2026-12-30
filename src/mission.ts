@@ -1,3 +1,4 @@
+import { blockCenter } from "./regions.ts";
 export const weapons = [
   {
     name: "25",
@@ -6,7 +7,8 @@ export const weapons = [
     reload: 2.4,
     radius: 5.5,
     power: 21,
-    flight: 0.12,
+    flight: 0.72,
+    delay: 0.1,
   },
   {
     name: "40",
@@ -15,7 +17,8 @@ export const weapons = [
     reload: 3.3,
     radius: 11,
     power: 61,
-    flight: 0.22,
+    flight: 0.91,
+    delay: 0.15,
   },
   {
     name: "105",
@@ -24,7 +27,8 @@ export const weapons = [
     reload: 5,
     radius: 24,
     power: 195,
-    flight: 0.38,
+    flight: 1.14,
+    delay: 0.22,
   },
   {
     name: "WISP",
@@ -34,6 +38,7 @@ export const weapons = [
     radius: 19,
     power: 235,
     flight: 1.75,
+    delay: 0,
   },
   {
     name: "EMBER",
@@ -43,6 +48,7 @@ export const weapons = [
     radius: 32,
     power: 280,
     flight: 2.25,
+    delay: 0,
   },
 ];
 export type Destructible = {
@@ -104,12 +110,15 @@ export class Mission {
     });
     const buildings = this.targets.filter((t) => t.obj.w);
     this.sites = [];
-    for (const [x, z] of [
-      [0, -60],
-      [-98, 22],
-      [97, 22],
-      [2, 118],
+    // Command, fuel storage, communications and a remote hangar.
+    for (const [col, row] of [
+      [2, 1],
+      [2, 0],
+      [4, 0],
+      [0, 3],
     ]) {
+      const { x, z: yard } = blockCenter(col, row);
+      const z = yard - 15;
       const metric = (t: Target) =>
         Math.hypot(t.obj.x - x, t.obj.z - z) - (t.obj.w ?? 0) * 0.35;
       const t = buildings

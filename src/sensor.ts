@@ -50,15 +50,15 @@ export class Sensor {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = T.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
-    this.sun.position.set(-150, 190, -90).multiplyScalar(2.4);
+    this.sun.position.set(-150, 190, -90).multiplyScalar(4.5);
     this.sun.castShadow = true;
     Object.assign(this.sun.shadow.camera, {
-      left: -335,
-      right: 335,
-      top: 305,
-      bottom: -305,
+      left: -780,
+      right: 780,
+      top: 650,
+      bottom: -650,
       near: 1,
-      far: 1150,
+      far: 2100,
     });
     this.sun.shadow.normalBias = 0.24;
     this.sun.shadow.bias = -0.00015;

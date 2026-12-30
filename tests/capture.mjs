@@ -12,9 +12,14 @@ await play(
     }
     await press("3");
     await page.mouse.click(791, 235);
-    await step(4);
-    // Step the last 80 ms of projectile travel separately. These are rendered frames.
-    await step(2, 40);
+    await step(10);
+    await shot("arc");
+    for (
+      let i = 0;
+      i < 20 && (await page.locator("#sites").textContent()) === "0 / 4";
+      i++
+    )
+      await step(1, 40);
     assert.equal(await page.locator("#sites").textContent(), "1 / 4");
     await shot("flash");
     for (const [frames, name] of [

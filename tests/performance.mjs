@@ -79,7 +79,8 @@ await playDev(
     await measure("idle", 10);
     await page.keyboard.press("3");
     await page.mouse.click(494, 146);
-    await step(5);
+    await step(16);
+    assert.equal(await page.locator("#sites").textContent(), "1 / 4");
     await measure("impact", 10);
     for (let i = 0; i < 3; i++) {
       // The setup is outside the timing window. Stress only the bounded effect

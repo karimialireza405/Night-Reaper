@@ -1,3 +1,4 @@
+import { blockCenter, regions } from "./regions.ts";
 // Service buildings use the existing perimeter batch and cable draw call.
 type Box = (
   x: number,
@@ -67,8 +68,7 @@ export function outpost(box: Box, wires: number[], rand: () => number) {
   // isolated units and a handful of angled trailers alongside the warehouses.
   for (let j = 0; j < 4; j++)
     for (let i = 0; i < 5; i++) {
-      const x = (i - 2) * 96,
-        z = (j - 1.5) * 90;
+      const { x, z } = blockCenter(i, j);
       if ((i + j * 3) % 4 !== 2) {
         const offset = rand() * 40 - 20;
         const count = 1 + Math.floor(rand() * 3);
@@ -89,16 +89,34 @@ export function outpost(box: Box, wires: number[], rand: () => number) {
         b(-1.04, 1.9, -0.35, 0.2, 1.19, 0.18, steel);
       }
     }
-  for (const [x, z] of [
-    [-37.6, -64],
-    [37.6, -64],
-    [58, -47],
-    [-155, -53],
-    [154, 32],
-    [134, 123],
-    [-41, 119],
-  ]) {
-    container(x, z, 1.53 + rand() * 0.1, 0);
+  // Freight apron between Strip's southern taxiway and the hangars.
+  const strip = regions[3];
+  for (let i = 0; i < 7; i++)
+    container(
+      strip.x - 23 + i * 7,
+      strip.z + 27 + rand() * 3,
+      rand() * 0.06,
+      0,
+    );
+
+  // The relay field has sloped solar collectors joined by pale mounting rails.
+  const relay = regions[2];
+  for (let i = 0; i < 7; i++)
+    for (let j = 0; j < 4; j++) {
+      const panel = local(relay.x - 126 + i * 10, relay.z + 24 + j * 14, 0);
+      panel(0, 1.3, 0, 0.4, 2.6, 0.4, steel);
+      panel(0, 2.58, 0, 9, 0.22, 6, 0x35464b, 0.37);
+      for (const dx of [-4.45, -1.5, 1.5, 4.45])
+        panel(dx, 2.7, 0.05, 0.083, 0.086, 6.03, zinc, 0.37);
+      panel(0, 2.7, 0.05, 9, 0.086, 0.093, zinc, 0.37);
+    }
+  for (const side of [-1, 1]) {
+    for (let k = -190; k <= 190; k += 20) {
+      const x = strip.x + k,
+        z = strip.z + 133 + side * 12.7;
+      box(x, 0.33, z, 0.18, 0.66, 0.18, steel);
+      box(x, 0.74, z, 0.38, 0.2, 0.38, 0xc0caca);
+    }
   }
 
   function sentry(x: number, z: number, angle: number) {
@@ -128,12 +146,11 @@ export function outpost(box: Box, wires: number[], rand: () => number) {
     for (const z of [-170, -78, 14, 171]) sentry(s * 252, z, (s * Math.PI) / 2);
     for (const x of [-158, 62]) sentry(x, s * 191, s < 0 ? Math.PI : 0);
   }
-  for (const [x, z] of [
-    [38, -76],
-    [-154, 13],
-    [230, 101],
-  ])
-    sentry(x, z, rand() * 0.34);
+  for (const { x, z } of regions.slice(1)) {
+    const side = Math.sign(x);
+    sentry(x + side * 157, z - 17, (side * Math.PI) / 2);
+    sentry(x - side * 157, z + 17, (-side * Math.PI) / 2);
+  }
 
   function barrier(x: number, z: number, yaw: number) {
     const p = local(x, z, yaw);
@@ -176,10 +193,17 @@ export function outpost(box: Box, wires: number[], rand: () => number) {
     p(5.17, 1.14, 0, 0.1, 2, 2.52, shade);
     p(-3.87, 3.99, 0.85, 0.21, 1.73, 0.21, steel);
   }
+  const basin = regions[4];
+  for (let i = 0; i < 5; i++)
+    shelter(
+      basin.x - 125 + i * 15,
+      basin.z - 56 + rand() * 4,
+      (rand() - 0.5) * 0.18,
+    );
   for (const s of [-1, 1]) {
     for (let i = 0; i < 3; i++) {
       shelter(s * (101 + i * 13), s * 204.9, (rand() - 0.5) * 0.19);
-      shelter(s * (282 + rand() * 2), s * (-104 - i * 13), s * 1.42);
+      shelter(s * (90 + i * 14), 46 + rand() * 3, (rand() - 0.5) * 0.24);
     }
     // Wire over the perimeter walls, with breaks at each vehicle gate.
     for (let i = -2; i <= 2; i++) {

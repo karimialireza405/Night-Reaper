@@ -30,7 +30,9 @@ await play(
     await tap("#guns button:nth-child(3)");
     // Centre of the marked command roof at this aspect ratio.
     await page.touchscreen.tap(477, 120);
-    await step(6);
+    await step(8);
+    assert.equal(await label("#sites"), "0 / 4");
+    await step(9);
     assert.equal(await label("#sites"), "1 / 4");
     assert.equal(await label("#guns .active em"), "011");
     await tap("#guns .active");

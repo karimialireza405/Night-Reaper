@@ -1,4 +1,5 @@
 import "./style.css";
+import { bounds, mapScale } from "./regions";
 import * as T from "three";
 import { buildings } from "./buildings";
 import { terrain } from "./terrain";
@@ -21,7 +22,10 @@ function boot() {
   const base = buildings(scene),
     army = units(scene, base);
   const game = new Mission([...base, ...army.items]);
-  const flight = new Flight(scene);
+  const flight = new Flight(scene, (gun) => {
+    audio.shot(gun);
+    fx.kick = Math.max(fx.kick, [0.075, 0.19, 0.48, 0.22, 0.38][gun]);
+  });
   const fx = new Effects(scene),
     audio = new Sound(),
     hud = new Hud();
@@ -201,19 +205,20 @@ function boot() {
   function pan(right: number, down: number) {
     focus.x = clamp(
       focus.x + Math.cos(angle) * right + Math.sin(angle) * down,
-      -248,
-      248,
+      -bounds.x,
+      bounds.x,
     );
     focus.z = clamp(
       focus.z - Math.sin(angle) * right + Math.cos(angle) * down,
-      -189,
-      189,
+      -bounds.z,
+      bounds.z,
     );
   }
   el("map").onclick = (e) => {
     const r = el("map").getBoundingClientRect();
-    focus.x = (((e.clientX - r.left) / r.width - 0.5) * 440) / 0.83;
-    focus.z = (((e.clientY - r.top) / r.height - 0.5) * 330) / 0.83;
+    focus.x = (((e.clientX - r.left) / r.width - 0.5) * 440) / mapScale;
+    focus.z = (((e.clientY - r.top) / r.height - 0.5) * 330) / mapScale;
+    zoomAnchor = undefined;
     pan(0, 0);
     document.body.classList.remove("show-map");
     aimX = innerWidth / 2;
@@ -355,10 +360,9 @@ function boot() {
         lock = target;
       }
     }
-    audio.shot(game.selected);
+
     if (game.guns[game.selected].reloading) audio.reload(false);
     flight.launch(game.selected, camera, spot, lock);
-    fx.kick = Math.max(fx.kick, [0.075, 0.19, 0.48, 0.22, 0.38][game.selected]);
   }
   function frame(dt: number) {
     time += dt;

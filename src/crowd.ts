@@ -38,10 +38,10 @@ export type Foot = Unit & {
 const clamp = (x: number, lo: number, hi: number) =>
   Math.max(lo, Math.min(x, hi));
 const cell = (x: number, z: number) =>
-  128 + Math.floor(x / 2) + (128 + Math.floor(z / 2)) * 256;
+  336 + Math.floor(x / 2) + (240 + Math.floor(z / 2)) * 672;
 const area = (x: number, z: number) =>
-  32 + Math.floor(x / 10) + (32 + Math.floor(z / 10)) * 64;
-const margins = [-257, -256, -255, -1, 0, 1, 255, 256, 257];
+  68 + Math.floor(x / 10) + (50 + Math.floor(z / 10)) * 136;
+const margins = [-673, -672, -671, -1, 0, 1, 671, 672, 673];
 function setBounds(b: Block, x: number, z: number, w: number, d: number) {
   b.left = x - w - 0.48;
   b.right = x + w + 0.48;
@@ -57,24 +57,24 @@ export function crowd(
   groups: ReturnType<typeof patrol>[],
   random: () => number,
 ) {
-  const first = new Int16Array(256 * 256),
+  const first = new Int16Array(672 * 480),
     next = new Int16Array(people.length);
-  const bins: Block[][] = Array.from({ length: 64 * 64 }, () => []);
+  const bins: Block[][] = Array.from({ length: 136 * 100 }, () => []);
   const vehicles = cars.map(block);
   const touched: number[] = [];
   function insert(b: Block, mobile = false) {
     // Include a steering margin, plus one step at maximum running speed.
     for (
-      let i = 32 + Math.floor((b.left - 3) / 10);
-      i <= 32 + Math.floor((b.right + 3) / 10);
+      let i = 68 + Math.floor((b.left - 3) / 10);
+      i <= 68 + Math.floor((b.right + 3) / 10);
       i++
     )
       for (
-        let j = 32 + Math.floor((b.near - 3) / 10);
-        j <= 32 + Math.floor((b.far + 3) / 10);
+        let j = 50 + Math.floor((b.near - 3) / 10);
+        j <= 50 + Math.floor((b.far + 3) / 10);
         j++
       ) {
-        const key = i + 64 * j;
+        const key = i + 136 * j;
         bins[key].push(b);
         if (mobile) touched.push(key);
       }
@@ -110,8 +110,8 @@ export function crowd(
       const delay = 0.06 + 0.35 * random() + (0.24 * distance) / reach;
       p.delay = p.flee > 0 ? Math.min(delay, p.delay) : delay;
       const angle = Math.atan2(dx, dz) + (random() - 0.5) * 1.3;
-      p.escapeX = clamp(p.x + Math.sin(angle) * 27, -224, 224);
-      p.escapeZ = clamp(p.z + Math.cos(angle) * 27, -170, 170);
+      p.escapeX = clamp(p.x + Math.sin(angle) * 27, -640, 640);
+      p.escapeZ = clamp(p.z + Math.cos(angle) * 27, -460, 460);
       p.flee = 2.4 + random() * 3.5;
     }
   }
@@ -231,8 +231,8 @@ export function crowd(
     p.yaw += turn * dt;
     const ox = p.x,
       oz = p.z;
-    p.x = clamp(p.x + p.vx * dt, -230, 230);
-    p.z = clamp(p.z + p.vz * dt, -172, 172);
+    p.x = clamp(p.x + p.vx * dt, -650, 650);
+    p.z = clamp(p.z + p.vz * dt, -470, 470);
     // A second nearby contact can reintroduce a penetration. Iterate only
     // for crowded cells and keep the obstacle projection as the last step.
     for (let pass = 0; pass < 5; pass++) {

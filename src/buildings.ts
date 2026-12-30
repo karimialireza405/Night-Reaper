@@ -1,3 +1,4 @@
+import { blockCenter } from "./regions.ts";
 import * as THREE from "three";
 import { structure } from "./collapse.ts";
 
@@ -256,7 +257,7 @@ class Batch {
     ));
     mesh.count = this.active.length;
     mesh.castShadow = mesh.receiveShadow = !this.material.transparent;
-    mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 320);
+    mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 820);
     this.active.forEach((p, i) => {
       p.slot = i;
       mesh.setMatrixAt(i, p.matrix);
@@ -1099,8 +1100,8 @@ export function buildings(scene: THREE.Scene): Building[] {
   districts.forEach((row, j) =>
     row.forEach((layout, i) => {
       const flip = layout === "command" || random() > 0.5 ? 1 : -1;
-      for (const plan of plans[layout])
-        assemble(plan, (i - 2) * 96, (j - 1.5) * 90, flip);
+      const { x, z } = blockCenter(i, j);
+      for (const plan of plans[layout]) assemble(plan, x, z, flip);
     }),
   );
   for (const batch of [cube, round, rod, dish, shadow, beacon])

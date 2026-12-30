@@ -52,7 +52,18 @@ await playDev({ width: 720, height: 405 }, async ({ page, step, shot }) => {
         const { game, focus } = window.simulation;
         const t = game.targets.find(
           (t) =>
-            t.hp > 0 && t.obj.kind === kind && (!moving || t.obj.speed > 1),
+            t.hp > 0 &&
+            t.obj.kind === kind &&
+            (!moving || t.obj.speed > 1) &&
+            (kind !== "tank" ||
+              (t.obj.speed === 0 &&
+                game.targets.some(
+                  (other) =>
+                    other.hp &&
+                    other.obj.kind === "troop" &&
+                    Math.hypot(other.obj.x - t.obj.x, other.obj.z - t.obj.z) <
+                      55,
+                ))),
         );
         if (!t) throw Error("missing " + kind);
         window.testTarget = t;
@@ -92,6 +103,21 @@ await playDev({ width: 720, height: 405 }, async ({ page, step, shot }) => {
     ];
   });
   assert.deepEqual(counts, [80, 2000, 200, 100, 12]);
+  // Visit a distant objective through the same map used by touch players.
+  await press("Tab");
+  await step();
+  const map = page.locator("#map canvas");
+  const rect = await map.boundingBox();
+  await shot("district-map");
+  await page.mouse.click(
+    rect.x + rect.width * 0.796,
+    rect.y + rect.height * 0.218,
+  );
+  await step();
+  const here = await page.evaluate(() => window.simulation.focus.toArray());
+  assert(Math.abs(here[0] - 420) < 8 && Math.abs(here[2] + 300) < 8);
+  assert(await map.isHidden());
+  await shot("relay-sector");
   await advance(5);
   assert((await state()).moving > 200);
   assert.equal((await state()).stage, 0);
@@ -99,8 +125,10 @@ await playDev({ width: 720, height: 405 }, async ({ page, step, shot }) => {
     await press(key);
     await aim("Command");
     await step();
+    assert.equal((await state()).stage, i);
+    await advance(2);
     assert((await state()).kick > 0 && (await state()).muzzle > 0);
-    await advance(3);
+    await advance(11);
     assert.equal((await state()).stage, i + 1);
   }
   await advance(28);
@@ -116,7 +144,7 @@ await playDev({ width: 720, height: 405 }, async ({ page, step, shot }) => {
   assert.equal((await state()).ammo[0], 180);
   await press("3");
   await aim("tank");
-  await advance(5);
+  await advance(17);
   assert(await dead());
   assert((await state()).fleeing > 0);
   await press("4");
@@ -160,14 +188,14 @@ await playDev({ width: 720, height: 405 }, async ({ page, step, shot }) => {
   );
   await press("3");
   await aim("Fuel tank");
-  await advance(5);
+  await advance(17);
   assert(await dead());
   assert((await state()).stats.queued > 0);
   await advance(19);
   for (const kind of ["Radar", "Relay"]) {
     // Pressing a selected weapon a second time requests a reload.
     await aim(kind);
-    await advance(5);
+    await advance(17);
     assert(await dead());
     await advance(23);
     assert.equal(

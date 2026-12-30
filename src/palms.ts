@@ -1,3 +1,4 @@
+import { blockCenter, regions } from "./regions.ts";
 import * as THREE from "three";
 
 type Random = () => number;
@@ -209,66 +210,38 @@ export function palms(scene: THREE.Scene) {
     return seed / 4294967296;
   };
   const positions: Position[] = [];
-  // Narrow shoulders between the compound yards and the roads.
-  for (const [x, z, count] of [
-    [-153.3, -158, 2],
-    [-38.7, -143, 2],
-    [134.7, -154, 3],
-    [-134.7, -54, 2],
-    [-57.3, -63, 3],
-    [38.7, -47, 2],
-    [57.3, -63, 2],
-    [153.3, -58, 2],
-    [-153.3, 36, 2],
-    [-38.7, 24, 3],
-    [57.3, 46, 2],
-    [134.7, 19, 3],
-    [-134.7, 114, 3],
-    [38.7, 133, 2],
-    [153.3, 111, 2],
-  ]) {
-    for (let i = 0; i < count; i++)
-      positions.push([x + (rand() - 0.5) * 0.8, z + i * 8 + rand() * 2]);
-  }
-  // Small scattered groves beyond the perimeter wall.
-  for (const side of [-1, 1]) {
-    for (const z of [-135, -45, 45, 135]) {
-      for (let j = 0; j < 3; j++)
+  // Every occupied lot has a pair of mature trees in its road setback.
+  for (let col = 0; col < 5; col++)
+    for (let row = 0; row < 4; row++) {
+      const { x, z } = blockCenter(col, row);
+      const side = (row + col) % 2 ? 1 : -1;
+      const start = z - 25 + rand() * 19;
+      for (let j = 0; j < 2; j++)
         positions.push([
-          side * (260 + rand() * 8),
-          z + (j - 1) * 8 + rand() * 3,
+          x + side * (38.5 + rand() * 0.65),
+          start + j * 8 + rand() * 2,
         ]);
     }
-    for (const x of [-192, 0, 192]) {
-      for (let j = 0; j < 3; j++)
-        positions.push([
-          x + (j - 1) * 9 + rand() * 4,
-          side * (201 + rand() * 7),
-        ]);
-    }
-  }
 
-  // Sparse young offshoots on the irrigation cuts. Keep the existing palm
-  // sequence ahead of the additional groves in the vertex batches.
-  const legacyCount = positions.length;
-  for (const [x, z, count] of [
-    [-38, -30, 3],
-    [38, -27, 3],
-    [57, 19, 3],
-    [-133, 30, 3],
-    [156, -141, 2],
-    [-38, 114, 2],
-    [155, 56, 2],
-    [-227, 202, 4],
-    [214, -204, 4],
-  ]) {
-    for (let i = 0; i < count; i++)
-      positions.push(
-        Math.abs(z) > 198
-          ? [x + i * 4.2, z + Math.sin(i * 2) * 2]
-          : [x + Math.sin(i * 2.7), z + i * 4.35],
-      );
+  function grove(x: number, z: number, n: number, dx: number, dz: number) {
+    for (let i = 0; i < n; i++)
+      positions.push([x + dx * i + rand() * 2, z + dz * i + rand() * 2]);
   }
+  grove(-134, 21, 4, 0, 9);
+  grove(134, 22, 4, 0, 9);
+  grove(56, 24, 4, 0, 8);
+  grove(-58, 24, 4, 0, 8);
+  for (const { x, z } of regions.slice(1)) {
+    const side = Math.sign(x);
+    grove(x + side * 155, z + 28, 4, side, 9);
+    grove(x - side * 155, z - 61, 3, side, 10);
+  }
+  // Young offshoots on the banks of the evaporation pans and at the camp.
+  const matureCount = positions.length;
+  const basin = regions[4];
+  for (const side of [-1, 1])
+    grove(basin.x - 30, basin.z + 45 + side * 29, 7, 9, 0);
+  grove(basin.x - 122, basin.z - 24, 5, 8, 1);
   const stems = new THREE.InstancedMesh(
     trunk(),
     new THREE.MeshLambertMaterial({ map: bark(rand) }),
@@ -293,7 +266,7 @@ export function palms(scene: THREE.Scene) {
   const tree = new THREE.Object3D();
   positions.forEach(([x, z], i) => {
     const girth = 0.76 + rand() * 0.35;
-    const height = (i < legacyCount ? 1 : 0.64) * (0.66 + rand() * 0.63);
+    const height = (i < matureCount ? 1 : 0.64) * (0.66 + rand() * 0.63);
     tree.position.set(x, 0, z);
     tree.scale.set(girth, height, girth);
     tree.rotation.y = rand() * tau;

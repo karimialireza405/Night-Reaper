@@ -3,6 +3,48 @@ import assert from "node:assert/strict";
 import { Scene } from "three";
 import { buildings } from "../src/buildings.ts";
 import { Mission } from "../src/mission.ts";
+import { blockCenter, regions } from "../src/regions.ts";
+
+test("five distinct regions each contain four developed blocks", () => {
+  const base = buildings(new Scene());
+  assert.deepEqual(
+    new Set(regions.map(({ x, z }) => [x, z])),
+    new Set([
+      [0, 0],
+      [-420, -300],
+      [420, -300],
+      [-420, 300],
+      [420, 300],
+    ]),
+  );
+  const centers = Array.from({ length: 20 }, (_, i) =>
+    blockCenter(i % 5, Math.floor(i / 5)),
+  );
+  for (const region of regions) {
+    const local = centers.filter(
+      (c) => Math.abs(c.x - region.x) < 200 && Math.abs(c.z - region.z) < 150,
+    );
+    assert.equal(local.length, 4, region.name);
+  }
+  const assigned = new Set();
+  for (const center of centers) {
+    const sites = base.filter(
+      (site) =>
+        Math.abs(site.x - center.x) < 48 && Math.abs(site.z - center.z) < 45,
+    );
+    assert.equal(sites.length, 4);
+    for (const site of sites) assigned.add(site);
+  }
+  assert.equal(assigned.size, 80);
+  const { sites } = new Mission(base);
+  assert.equal(sites.length, 4);
+  for (const [i, { obj: a }] of sites.entries())
+    for (const { obj: b } of sites.slice(i + 1))
+      assert(
+        Math.hypot(a.x - b.x, a.z - b.z) > 300,
+        "marked sites should require travel",
+      );
+});
 
 function snapshot(scene) {
   return scene.children.map((mesh) =>

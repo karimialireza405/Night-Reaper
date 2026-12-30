@@ -20,12 +20,15 @@ await play({ width: 960, height: 540 }, async ({ page, step, shot }) => {
   await step();
   assert.equal(await label("#guns .active em"), "011");
   assert.equal(Number(await label("#points")), 0);
-  await step(6);
+  await step(9);
+  assert.equal(Number(await label("#points")), 0);
+  await shot("in-flight");
+  await step(7);
   console.log("score", await label("#points"), await label("#sites"));
   await shot("impact");
   assert(Number(await label("#points")) > 0);
   await press("c");
-  await step(5);
+  await step(2);
   assert.equal(await label("#clock"), "03:59");
   await shot("modern");
   await press("r");

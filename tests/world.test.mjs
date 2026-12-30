@@ -2,6 +2,34 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Scene, PerspectiveCamera } from "three";
 import { units, setThermal } from "../src/units.ts";
+import { blockCenter, regions, clearings } from "../src/regions.ts";
+
+test("each region has a garrison, parked armor and a moving convoy", () => {
+  const army = units(new Scene());
+  for (const [x, z] of clearings.flat()) {
+    const detachment = army.items.filter(
+      (u) => Math.hypot(u.x - x, u.z - z) < 40,
+    );
+    assert(detachment.some((u) => u.kind === "troop"));
+    assert(detachment.some((u) => u.kind !== "troop" && u.speed === 0));
+  }
+  const nearest = (u) => {
+    const distance = (r) => Math.hypot(u.x - r.x, u.z - r.z);
+    return regions.reduce((a, b) => (distance(a) < distance(b) ? a : b));
+  };
+  for (const region of regions) {
+    const local = army.items.filter((u) => nearest(u) === region);
+    const troops = local.filter((u) => u.kind === "troop");
+    const vehicles = local.filter((u) => u.kind !== "troop");
+    assert(troops.length >= 300 && troops.length <= 500, region.name);
+    assert(
+      vehicles.some((u) => u.kind === "tank" && u.speed === 0),
+      region.name,
+    );
+    assert(vehicles.filter((u) => u.speed > 0).length >= 5, region.name);
+  }
+});
+
 test("outpost population, mobile units, render culling and wreck persistence", () => {
   const scene = new Scene();
   const army = units(scene);
@@ -32,7 +60,8 @@ test("outpost population, mobile units, render culling and wreck persistence", (
 });
 
 test("nearby squads scatter at different times and avoid walls while off screen", () => {
-  const wall = { x: -192, z: -106, w: 5, d: 8 };
+  const { x, z } = blockCenter(0, 0);
+  const wall = { x, z: z + 29, w: 5, d: 8 };
   const scene = new Scene(),
     army = units(scene, [wall]);
   const troops = army.items.filter((u) => u.kind === "troop");

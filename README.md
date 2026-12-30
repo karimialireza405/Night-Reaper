@@ -2,13 +2,17 @@
 
 [Download Night-Reaper.html](https://github.com/karimialireza405/Night-Reaper/releases/download/v0.2.0/Night-Reaper.html) · v0.2.0 · Open offline in a WebGL 2 browser.
 
-An original Three.js aerial arcade game. Fly an automated orbit over a fictional desert outpost while controlling the optics and weapons. The first shot starts **Operation Dust Veil**. Destroy four diamond-marked sites and twenty tanks in four minutes, or continue in free play after the round.
+An original Three.js aerial arcade game. Fly an automated orbit over a fictional desert valley while controlling the optics and weapons. The first shot starts **Operation Dust Veil**. Destroy four diamond-marked sites and twenty tanks in four minutes, or continue in free play after the round.
+
+The development build expands the valley into five regions. Open MAP with Tab and click a sector to move between the command post, quarry, solar field, airstrip and evaporation ponds. The three cannons have a short launch delay and individually animated arcs. The download above remains the original v0.2.0 release. To play these changes, use the latest Check game artifact for this branch or build the HTML locally.
 
 ![Dust Veil in white-hot vision](docs/inferno/v0.2.0/whot.png)
 
 ## بازی
 
 برای اجرا، فایل **Night-Reaper.html** را از [بخش نسخه‌ها](https://github.com/karimialireza405/Night-Reaper/releases) دانلود کن و با مرورگری که WebGL 2 دارد باز کن. همهٔ مدل‌ها، صداها و فونت‌ها داخل بازی ساخته یا بارگذاری می‌شوند و برای بازی به اینترنت نیاز نداری.
+
+در نسخهٔ توسعه با **Tab** یا **MAP** نقشه را باز کن. روی هر منطقه بزن تا دوربین به آنجا برود. گلوله‌ها با کمی مکث شلیک می‌شوند و هر گلوله مسیر و زمان برخورد خودش را دارد. این تغییرات در خروجی ساخت شاخهٔ توسعه هستند.
 
 زمان با اولین شلیک شروع می‌شود. در چهار دقیقه ۴ ساختمان مشخص‌شده با لوزی و ۲۰ تانک را منهدم کن. برای پیدا کردن هدف‌های خارج از قاب روی نقشه بزن. بعد از پایان مأموریت با **Free Play** می‌توانی همان نقشه را بدون محدودیت زمانی ادامه بدهی.
 
@@ -69,7 +73,7 @@ Screenshots and benchmark results go to `test-results/`. In Vite development mod
 ## Implementation
 
 - `terrain.ts`, `palms.ts`, `buildings.ts` generate the valley, roads, groves, and 80 destructible structures. The scene uses cached sun shadows and swaps damaged sites for rubble.
-- `units.ts` simulates 2,000 troops, 200 tanks, 100 trucks and 12 armored personnel carriers, with patrol groups and three convoy circuits. Instancing, simplified wide-angle models and camera culling reduce rendering work.
+- `units.ts` simulates 2,000 troops, 200 tanks, 100 trucks and 12 armored personnel carriers, with patrol groups and seven convoy circuits. Instancing, simplified wide-angle models and camera culling reduce rendering work.
 - `sensor.ts` handles a WebGL 2 render target, simulated heat signatures, grain and the day view. The thermal view is artistic and the combat model uses fictional arcade values.
 - `mission.ts` owns the countdown, reloads, blast damage, scoring and transition to free play. `main.ts` connects it to camera motion, picking and input.
 - `hud.ts`, `fx.ts` and `audio.ts` draw the overlays and provide smoke, flashes, debris effects and synthesized sound. No external game assets or remote services are required at runtime.

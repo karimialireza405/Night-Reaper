@@ -1,3 +1,4 @@
+import { mapScale, regions, roads } from "./regions";
 import { Vector3, type PerspectiveCamera } from "three";
 import { Mission, weapons, armorGoal } from "./mission";
 import { modes } from "./sensor";
@@ -228,19 +229,31 @@ export class Hud {
     c.clearRect(0, 0, 440, 330);
     c.save();
     c.translate(220, 165);
-    c.scale(0.83, 0.83);
-    c.fillStyle = "#98a6ac48";
-    for (let i = -240; i <= 240; i += 96) c.fillRect(i - 6, -186, 12, 372);
-    for (let i = -180; i <= 180; i += 90) c.fillRect(-246, i - 6, 492, 12);
+    c.scale(mapScale, mapScale);
+    c.strokeStyle = "#b4c6cf59";
+    c.lineWidth = 6;
+    c.beginPath();
+    for (const [x, z, dx, dz] of roads) {
+      c.moveTo(x, z);
+      c.lineTo(x + dx, z + dz);
+    }
+    c.stroke();
+    if (this.classic) {
+      c.font = '42px "IBM Plex Mono"';
+      c.fillStyle = white;
+      c.textAlign = "center";
+      for (const { x, z, name } of regions)
+        c.fillText(name, x, z + (z > 0 ? 157 : -116));
+    }
     c.fillStyle = "#b9c9d380";
     for (const { obj: o, hp } of m.targets)
       if (hp && o.w) c.fillRect(o.x - o.w / 2, o.z - o.d! / 2, o.w, o.d!);
     c.fillStyle = "#e7e8e4a8";
     for (const { obj: o, hp } of m.targets)
-      if (hp && o.kind === "tank") c.fillRect(o.x - 2, o.z - 2, 4, 4);
+      if (hp && o.kind === "tank") c.fillRect(o.x - 4, o.z - 4, 8, 8);
     c.fillStyle = "#d9e3eb18";
     c.strokeStyle = "#e9f2f7b0";
-    c.lineWidth = 2;
+    c.lineWidth = 4;
     c.beginPath();
     for (const [x, y] of [
       [-1, -1],
@@ -263,14 +276,14 @@ export class Hud {
         c.translate(o.x, o.z);
         c.rotate(Math.PI / 4);
         c.fillStyle = gold;
-        c.fillRect(-7, -7, 14, 14);
+        c.fillRect(-16, -16, 32, 32);
         c.restore();
       }
     const ctr = new Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
     ctr.multiplyScalar(camera.position.y / -ctr.y).add(camera.position);
     c.fillStyle = white;
     c.beginPath();
-    c.arc(ctr.x, ctr.z, 6, 0, 6.284);
+    c.arc(ctr.x, ctr.z, 10, 0, 6.284);
     c.fill();
     c.restore();
   }

@@ -27,6 +27,8 @@ test("Mixed volley travels, tracks a moving Wisp lock and resolves each shot exa
     );
   step();
   assert.equal(hits.length, 0);
+  assert(flight.active.slice(0, 3).every((s) => s.position.equals(s.start)));
+  for (let i = 0; i < 5; i++) step();
   assert(
     flight.active.every(
       (s) => s.position.y > 1 && s.position.distanceTo(s.start) > 0,
@@ -103,5 +105,45 @@ test("Both launch models appear immediately and chase framing stays finite throu
     );
     assert.equal(flight.chase(camera), false);
     assert.equal(visible().length, 0);
+  }
+});
+
+test("Cannon bursts have distinct releases, curved flight and spaced impacts even after panning", () => {
+  for (const gun of [0, 1, 2]) {
+    let now = 0;
+    const releases = [],
+      arrivals = [];
+    const flight = new Flight(new Scene(), () => releases.push(now));
+    const camera = new PerspectiveCamera();
+    camera.position.set(0, 150, 265);
+    camera.updateMatrixWorld();
+    const spot = new Vector3(10, 0, 3);
+    const tick = () => {
+      now += 0.01;
+      flight.step(
+        0.01,
+        () => {},
+        (s) => {
+          assert(s.position.distanceTo(new Vector3(10, 0, 3)) < 1e-6);
+          arrivals.push(now);
+        },
+      );
+    };
+    flight.launch(gun, camera, spot);
+    const first = flight.active[0];
+    for (let i = 0; i < 8; i++) tick();
+    assert.equal(flight.muzzle, 0);
+    assert.deepEqual(releases, []);
+    if (gun === 0) flight.launch(gun, camera, spot);
+    camera.position.x = 400;
+    spot.x = -200;
+    while (first.elapsed < first.duration / 2) tick();
+    assert.equal(arrivals.length, 0);
+    assert(first.position.y > (first.start.y + first.end.y) / 2 + 10);
+    for (let i = 0; i < 200; i++) tick();
+    assert.equal(releases.length, gun === 0 ? 2 : 1);
+    assert.equal(arrivals.length, releases.length);
+    assert(arrivals[0] - releases[0] > 0.6);
+    if (gun === 0) assert(arrivals[1] - arrivals[0] > 0.06);
   }
 });
