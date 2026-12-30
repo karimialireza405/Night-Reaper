@@ -290,4 +290,35 @@ await playDev({ width: 720, height: 405 }, async ({ page, step, shot }) => {
   console.log(
     "Timeout, restart, victory during follow and both Free Play paths OK",
   );
+  // A resize clears the drawing buffer. The last operation in every
+  // adaptive frame must be a draw, including frames that change scale.
+  const resized = await page.evaluate(() => {
+    const { sensor } = window.simulation;
+    const { resize, draw } = sensor;
+    let last = "",
+      changes = 0;
+    sensor.resize = function (...args) {
+      changes++;
+      last = "resize";
+      return resize.apply(this, args);
+    };
+    sensor.draw = function (...args) {
+      last = "draw";
+      return draw.apply(this, args);
+    };
+    try {
+      for (let i = 0; i < 24; i++) {
+        last = "";
+        window.advance(1, 100);
+        if (last !== "draw")
+          throw Error("Adaptive resolution cleared a rendered frame");
+      }
+      return changes;
+    } finally {
+      sensor.resize = resize;
+      sensor.draw = draw;
+    }
+  });
+  assert(resized > 0);
+  console.log("Adaptive resolution redraw OK");
 });

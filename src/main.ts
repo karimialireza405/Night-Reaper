@@ -468,7 +468,6 @@ function boot() {
   function loop(now: number) {
     const dt = Math.min(0.1, (now - last) / 1000);
     if (!paused) {
-      frame(dt);
       if (last) {
         elapsed += (now - last) / 1000;
         frames++;
@@ -503,6 +502,8 @@ function boot() {
           elapsed = frames = 0;
         }
       }
+      // Resizing clears the WebGL canvas. Always draw after adapting the size.
+      frame(dt);
     }
     last = now;
     requestAnimationFrame(loop);
