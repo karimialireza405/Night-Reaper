@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { structure } from "./collapse.ts";
 
 export type Building = {
   x: number;
@@ -7,6 +8,12 @@ export type Building = {
   d: number;
   h: number;
   kind: string;
+  readonly damageStage: number;
+  damage: (fractionLost: number, impactX: number, impactZ: number) => void;
+  update: (
+    dt: number,
+    dust: (x: number, z: number, size: number) => void,
+  ) => boolean;
   destroy: () => void;
 };
 
@@ -110,7 +117,30 @@ function surfaceTexture(random: () => number) {
   map.minFilter = THREE.LinearMipmapLinearFilter;
   map.generateMipmaps = true;
   map.needsUpdate = true;
-  const surface = new THREE.MeshLambertMaterial({ map });
+  // Take centred derivatives across the periodic seams for chipped paint relief.
+  const normals = new Uint8Array(pixels.length);
+  const height = (x: number, y: number) =>
+    pixels[4 * ((x & 255) + (y & 255) * size)];
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const i = 4 * (x + y * size);
+      normals[i] = 128 + (height(x - 1, y) - height(x + 1, y)) * 0.45;
+      normals[i + 1] = 128 + (height(x, y - 1) - height(x, y + 1)) * 0.45;
+      normals[i + 2] = normals[i + 3] = 255;
+    }
+  const normalMap = new THREE.DataTexture(normals, size, size);
+  normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping;
+  normalMap.magFilter = THREE.LinearFilter;
+  normalMap.minFilter = THREE.LinearMipmapLinearFilter;
+  normalMap.generateMipmaps = true;
+  normalMap.needsUpdate = true;
+  const surface = new THREE.MeshStandardMaterial({
+    map,
+    normalMap,
+    roughnessMap: map,
+    metalness: 0.11,
+  });
+  surface.userData.cold = true;
   surface.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace(
       "#include <uv_vertex>",
@@ -118,7 +148,8 @@ function surfaceTexture(random: () => number) {
       vec3 p = (instanceMatrix * vec4(position,1.)).xyz;
       vMapUv = vec2(p.x + p.z * .43, p.z + p.y) * .125;
       if (abs(normal.y) > .95) vMapUv = p.xz * .125;
-      else if (abs(normal.x) > .95) vMapUv = p.zy * .125;`,
+      else if (abs(normal.x) > .95) vMapUv = p.zy * .125;
+      vNormalMapUv = vRoughnessMapUv = vMapUv;`,
     );
   };
   return surface;
@@ -146,7 +177,18 @@ function occlusionMaterial() {
   });
 }
 
-type Part = {
+type Role =
+  | "trim"
+  | "glass"
+  | "base"
+  | "wall"
+  | "roof"
+  | "shade"
+  | "dish"
+  | "skin"
+  | "cap";
+export type Part = {
+  role: Role;
   batch: Batch;
   slot: number;
   matrix: THREE.Matrix4;
@@ -165,8 +207,14 @@ class Batch {
     this.geometry = geometry;
     this.material = material;
   }
-  part(matrix: THREE.Matrix4, paint: number, rubble: boolean): Part {
+  part(
+    matrix: THREE.Matrix4,
+    paint: number,
+    rubble: boolean,
+    role: Role,
+  ): Part {
     const part = {
+      role,
       batch: this,
       slot: -1,
       matrix,
@@ -201,13 +249,26 @@ class Batch {
     });
     scene.add(mesh);
   }
+  move(p: Part) {
+    this.mesh.setMatrixAt(p.slot, p.matrix);
+    this.mesh.instanceMatrix.addUpdateRange(p.slot * 16, 16);
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+  stain(p: Part, amount: number) {
+    p.color.multiplyScalar(amount);
+    this.mesh.setColorAt(p.slot, p.color);
+    this.mesh.instanceColor!.addUpdateRange(p.slot * 3, 3);
+    this.mesh.instanceColor!.needsUpdate = true;
+  }
   remove(p: Part) {
+    if (p.slot < 0) return;
     const tail = this.active.pop()!;
     if (p !== tail) {
       this.active[p.slot] = tail;
       this.write(tail, p.slot);
     }
     this.mesh.count--;
+    p.slot = -1;
   }
   add(p: Part) {
     this.write(p, this.active.length);
@@ -232,6 +293,8 @@ export function buildings(scene: THREE.Scene): Building[] {
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   const surface = surfaceTexture(random);
   const dishSurface = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+  dishSurface.userData.cold = true;
+  const budget = { slots: 512 };
   const cube = new Batch(new THREE.BoxGeometry(), surface);
   const round = new Batch(new THREE.CylinderGeometry(0.5, 0.5, 1, 24), surface);
   const rod = new Batch(new THREE.CylinderGeometry(0.5, 0.5, 1, 7), surface);
@@ -259,8 +322,7 @@ export function buildings(scene: THREE.Scene): Building[] {
     const paint = roofPaint[Math.floor(random() * roofPaint.length)];
     const model: Part[] = [],
       ruins: Part[] = [];
-    let destroyed = false,
-      rubble = false;
+    let rubble = false;
 
     function piece(
       shape: Batch,
@@ -274,12 +336,21 @@ export function buildings(scene: THREE.Scene): Building[] {
       rx = 0,
       ry = 0,
       rz = 0,
+      role: Role = shape === shadow
+        ? y < 0.1
+          ? "base"
+          : "shade"
+        : shape === dish
+          ? "dish"
+          : color === glass
+            ? "glass"
+            : "trim",
     ) {
       transform.position.set(x + u, y, z + v);
       transform.rotation.set(rx, ry, rz);
       transform.scale.set(width, height, depth);
       transform.updateMatrix();
-      const part = shape.part(transform.matrix.clone(), color, rubble);
+      const part = shape.part(transform.matrix.clone(), color, rubble, role);
       (rubble ? ruins : model).push(part);
     }
     function box(
@@ -291,8 +362,9 @@ export function buildings(scene: THREE.Scene): Building[] {
       height: number,
       depth: number,
       rz = 0,
+      role?: Role,
     ) {
-      piece(cube, color, u, y, v, width, height, depth, 0, 0, rz);
+      piece(cube, color, u, y, v, width, height, depth, 0, 0, rz, role);
     }
     function ao(u: number, y: number, v: number, width: number, depth: number) {
       piece(shadow, 0xffffff, u, y + 0.045, v, width * 1.25, 1, depth * 1.25);
@@ -304,6 +376,7 @@ export function buildings(scene: THREE.Scene): Building[] {
       v: number,
       diameter: number,
       height: number,
+      role?: Role,
     ) {
       piece(
         diameter >= 1.8 ? round : rod,
@@ -314,6 +387,10 @@ export function buildings(scene: THREE.Scene): Building[] {
         diameter,
         height,
         diameter,
+        0,
+        0,
+        0,
+        role,
       );
     }
     function light(u: number, y: number, v: number) {
@@ -418,6 +495,84 @@ export function buildings(scene: THREE.Scene): Building[] {
       box(concrete, 0, y + 0.92, v + 0.3, width + 0.65, 0.18, 0.88);
     }
 
+    // Separate bays let an impact expose the interior without revealing a solid block.
+    function shell(
+      tint: number,
+      width: number,
+      depth: number,
+      bottom: number,
+      height: number,
+      centerZ = 0,
+    ) {
+      const y = bottom + height / 2;
+      for (const sign of [-1, 1]) {
+        for (let i = 0; i < 4; i++) {
+          const t = (i + 0.5) / 4 - 0.5;
+          box(
+            tint,
+            width * t,
+            y,
+            centerZ + sign * (depth / 2 - 0.17),
+            width / 4 - 0.014,
+            height,
+            0.34,
+            0,
+            "wall",
+          );
+          box(
+            tint,
+            sign * (width / 2 - 0.17),
+            y,
+            centerZ + depth * t,
+            0.34,
+            height,
+            depth / 4 - 0.014,
+            0,
+            "wall",
+          );
+        }
+        for (const v of [-0.36, 0, 0.36]) {
+          box(
+            iron,
+            sign * width * 0.42,
+            y,
+            centerZ + depth * v,
+            0.37,
+            height,
+            0.37,
+            0,
+            "wall",
+          );
+        }
+      }
+      if (!bottom) {
+        box(0x584d42, 0, 0.09, 0, width, 0.18, depth, 0, "base");
+        crates(-width * 0.26, -depth * 0.32);
+        crates(width * 0.24, depth * 0.18);
+      }
+    }
+    function slab(
+      tint: number,
+      y: number,
+      v: number,
+      width: number,
+      height: number,
+      depth: number,
+    ) {
+      for (let j = 0; j < 3; j++)
+        for (let i = 0; i < 4; i++)
+          box(
+            tint,
+            width * ((i + 0.5) / 4 - 0.5),
+            y,
+            v + (depth * (j - 1)) / 3,
+            width / 4 - 0.018,
+            height,
+            depth / 3 - 0.018,
+            0,
+            "roof",
+          );
+    }
     ao(0, 0, 0, w, d);
     if (kind === "Hangar" || kind === "Warehouse") {
       // Raised spine with corrugated sheet metal and separate skylight strips.
@@ -425,30 +580,49 @@ export function buildings(scene: THREE.Scene): Building[] {
         eave = h - rise;
       const slope = Math.atan2(rise, w / 2);
       const span = Math.hypot(w / 2, rise);
-      box(concrete, 0, eave / 2, 0, w, eave, d);
-      box(iron, 0, 0.56, 0, w + 0.28, 1.12, d + 0.28);
+      shell(concrete, w, d, 0, eave);
+      box(iron, 0, 0.21, 0, w + 0.28, 0.42, d + 0.28, 0, "base");
       for (let i = 0; i < 6; i++)
-        box(
-          paint,
-          0,
-          eave + (rise * (i + 0.5)) / 6,
-          0,
-          w * (1 - (i + 1) / 7),
-          rise / 6 + 0.04,
-          d,
-        );
+        for (const side of [-1, 1])
+          box(
+            paint,
+            0,
+            eave + (rise * (i + 0.5)) / 6,
+            side * (d / 2 - 0.14),
+            w * (1 - (i + 1) / 7),
+            rise / 6 + 0.04,
+            0.28,
+          );
+      for (let i = -1; i <= 1; i++) {
+        const z = i * d * 0.31;
+        box(iron, 0, eave - 0.15, z, w, 0.3, 0.18);
+        for (const side of [-1, 1]) {
+          box(
+            iron,
+            side * w * 0.17,
+            eave + rise * 0.4,
+            z,
+            Math.hypot(w * 0.34, rise * 0.8),
+            0.17,
+            0.19,
+            -side * Math.atan2(rise * 0.8, w * 0.34),
+          );
+        }
+      }
       for (const side of [-1, 1]) {
         const angle = -side * slope;
-        box(
-          paint,
-          (side * w) / 4,
-          h - rise / 2,
-          0,
-          span + 0.56,
-          0.34,
-          d + 0.85,
-          angle,
-        );
+        for (let i = 0; i < 4; i++)
+          box(
+            paint,
+            (side * w) / 4,
+            h - rise / 2,
+            (d + 0.85) * ((i + 0.5) / 4 - 0.5),
+            span + 0.56,
+            0.34,
+            (d + 0.85) / 4 - 0.025,
+            angle,
+            "roof",
+          );
         for (let i = -4; i <= 4; i++) {
           const v = (i * d) / 8;
           box(
@@ -516,8 +690,8 @@ export function buildings(scene: THREE.Scene): Building[] {
       }
     } else if (kind === "Fuel tank") {
       const diameter = w * 0.89;
-      cylinder(iron, 0, 0.44, 0, w, 0.88);
-      cylinder(0xd0cdc2, 0, h * 0.5, 0, diameter, h);
+      cylinder(iron, 0, 0.44, 0, w, 0.88, "base");
+      cylinder(0xd0cdc2, 0, h * 0.5, 0, diameter, h, "skin");
       for (const level of [0.14, 0.36, 0.58, 0.8, 0.99]) {
         const band = level === 0.8;
         cylinder(
@@ -527,9 +701,10 @@ export function buildings(scene: THREE.Scene): Building[] {
           0,
           diameter + 0.14,
           band ? 0.63 : 0.16,
+          "skin",
         );
       }
-      cylinder(pipe, 0, h + 0.15, 0, diameter + 0.28, 0.29);
+      cylinder(pipe, 0, h + 0.15, 0, diameter + 0.28, 0.29, "cap");
       cylinder(0xaca89c, 0, h + 0.31, 0, diameter - 0.45, 0.08);
       stencil(-3.72, h + 0.405, 0);
       cylinder(iron, 0, h + 0.5, 0, 2, 0.37);
@@ -559,8 +734,8 @@ export function buildings(scene: THREE.Scene): Building[] {
       cylinder(iron, diameter * 0.33, h + 0.8, 0, 0.42, 1.4);
       cylinder(trim, diameter * 0.33, h + 1.56, 0, 0.66, 0.21);
     } else if (kind === "Radar") {
-      cylinder(iron, 0, 0.6, 0, 13, 1.2);
-      cylinder(concrete, 0, 3.8, 0, 9, 6.6);
+      cylinder(iron, 0, 0.6, 0, 13, 1.2, "base");
+      cylinder(concrete, 0, 3.8, 0, 9, 6.6, "skin");
       cylinder(iron, 0, 7.2, 0, 10, 0.56);
       cylinder(pipe, 0, 8.1, 0, 5, 1.43);
       box(iron, 0, 9.3, 0, 3.4, 2.7, 3);
@@ -608,7 +783,7 @@ export function buildings(scene: THREE.Scene): Building[] {
       piece(rod, dark, ...at(0, diameter * 0.5, 0), 1.1, 1.26, 1.1, angle);
       piece(rod, red, ...at(0, diameter * 0.55, 0), 1.35, 0.35, 1.35, angle);
     } else if (kind === "Control tower") {
-      box(concrete, 0, 2.4, 0, w - 2, 4.8, d - 2);
+      shell(concrete, w - 2, d - 2, 0, 4.8);
       doors(0, d / 2 - 1, 4, 3.6);
       box(concrete, 0, 10, 0, 5.5, 19, 5.5);
       box(iron, 0, 10, 2.78, 1.45, 17, 0.26);
@@ -629,7 +804,7 @@ export function buildings(scene: THREE.Scene): Building[] {
       cylinder(iron, 2, 24, 2, 0.22, 2.4);
       light(2, 25.3, 2);
     } else if (kind === "Relay") {
-      box(concrete, 0, 0.47, 0, w, 0.94, d);
+      box(concrete, 0, 0.47, 0, w, 0.94, d, 0, "base");
       box(paint, -w * 0.31, 2, 0, w * 0.29, 2.7, d * 0.72);
       const height = (h * 0.94) / 8,
         span = 3.2;
@@ -689,7 +864,7 @@ export function buildings(scene: THREE.Scene): Building[] {
       cylinder(iron, 0, h + 0.7, 0, 0.19, 2.6);
       light(0, h + 2.1, 0);
     } else if (kind === "Substation") {
-      box(concrete, 0, 0.24, 0, w, 0.48, d);
+      box(concrete, 0, 0.24, 0, w, 0.48, d, 0, "base");
       const count = w > 19 ? 3 : 2;
       for (let i = 0; i < count; i++) {
         const u = ((i - (count - 1) / 2) * w) / count;
@@ -710,10 +885,23 @@ export function buildings(scene: THREE.Scene): Building[] {
       const isHQ = kind === "Command",
         isDepot = kind === "Depot";
       const base = isHQ ? 6.6 : h;
-      box(isDepot ? paint : concrete, 0, base / 2, 0, w, base, d);
-      box(iron, 0, 0.33, 0, w + 0.3, 0.66, d + 0.3);
-      box(iron, 0, base - 0.12, 0, w + 0.51, 0.29, d + 0.51);
-      box(paint, 0, base + 0.09, 0, w, 0.14, d);
+      shell(isDepot ? paint : concrete, w, d, 0, base);
+      box(iron, 0, 0.33, 0, w + 0.3, 0.66, d + 0.3, 0, "base");
+      slab(paint, base, 0, w + 0.51, 0.32, d + 0.51);
+      if (!isDepot) {
+        for (const side of [-1, 1])
+          box(
+            0x968975,
+            side * w * 0.18,
+            base * 0.5,
+            -d * 0.15,
+            0.3,
+            base,
+            d * 0.69,
+            0,
+            "wall",
+          );
+      }
       for (const side of [-1, 1]) {
         box(trim, (side * w) / 2, base + 0.28, 0, 0.27, 0.54, d + 0.3);
         box(trim, 0, base + 0.28, (side * d) / 2, w, 0.54, 0.27);
@@ -762,7 +950,7 @@ export function buildings(scene: THREE.Scene): Building[] {
           ac(side * w * 0.35, base + 0.16, -d * 0.26);
         }
         if (isHQ) {
-          box(concrete, 0, 9, -1, 17, 4.9, 12);
+          shell(concrete, 17, 12, 6.6, 4.9, -1);
           crates(-7.3, 12.4);
           crates(11.5, 12.4);
           doors(0, d / 2, 4.2, 2.5);
@@ -772,8 +960,7 @@ export function buildings(scene: THREE.Scene): Building[] {
               box(glass, side * 15.18, 4.7, i * 4, 0.08, 1.3, 3.8);
           }
           windows(9.68, 5, 15);
-          box(iron, 0, 11.3, -1, 18.2, 0.58, 13.2);
-          box(trim, 0, 11.82, -1, 18.5, 0.55, 13.5);
+          slab(trim, 11.76, -1, 18.5, 0.68, 13.5);
           railings(12.1, 17, 10);
           ac(-3, 12.1, 0);
           ac(-3, 12.1, -3);
@@ -790,8 +977,43 @@ export function buildings(scene: THREE.Scene): Building[] {
       }
     }
     rubble = true;
-    ao(0, 0, 0, w, d);
-    box(0x38332e, 0, 0.17, 0, w, 0.34, d);
+    const steel = ["Radar", "Relay", "Fuel tank", "Control tower"].includes(
+      kind,
+    );
+    // Keep detail variation separate from the district layout seed.
+    let wearSeed = Math.imul(x + 257, 7151) + z;
+    const wear = () =>
+      (wearSeed = (Math.imul(wearSeed, 1664525) + 1013904223) >>> 0) /
+      4294967296;
+    // Jagged wall stumps and reinforcement persist under the fallen panels.
+    if (!steel)
+      for (const side of [-1, 1]) {
+        const corner = side * w * 0.46;
+        for (let j = 0; j < 4; j++) {
+          const height = (0.11 + wear() * 0.32) * Math.min(h, 10);
+          const v = side * d * (0.39 - j * 0.15);
+          box(
+            0x5c5148,
+            corner,
+            height / 2,
+            v,
+            0.58,
+            height,
+            d * 0.155,
+            (wear() - 0.5) * 0.43,
+          );
+          box(
+            0x382d25,
+            corner,
+            height * 0.91,
+            v,
+            0.08,
+            height * 0.54,
+            0.08,
+            (wear() - 0.5) * 0.6,
+          );
+        }
+      }
     const stone = [0x443d36, 0x716355, 0x655f57, 0x383635, 0x878278];
     for (let i = 0; i < 22; i++) {
       const a = random() - 0.5,
@@ -805,27 +1027,14 @@ export function buildings(scene: THREE.Scene): Building[] {
         rise * random() * 0.76,
         b * d * 0.88,
         w * (0.11 + 0.18 * random()),
-        0.5 + rise * random(),
-        d * (0.1 + 0.19 * random()),
+        (0.5 + rise * random()) * (steel ? 0.46 : 1),
+        d * (0.1 + 0.19 * random()) * (steel ? 0.42 : 1),
         random() - 0.5,
         random() * Math.PI,
         random() - 0.5,
       );
     }
-    list.push({
-      x,
-      z,
-      w,
-      d,
-      h,
-      kind,
-      destroy() {
-        if (destroyed) return;
-        destroyed = true;
-        for (const p of model) p.batch.remove(p);
-        for (const p of ruins) p.batch.add(p);
-      },
-    });
+    list.push(structure({ x, z, w, d, h, kind }, model, ruins, budget));
   }
 
   districts.forEach((row, j) =>

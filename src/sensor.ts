@@ -1,7 +1,8 @@
 import * as T from "three";
 import { setThermal } from "./units";
-export const modes = ["WHOT", "BHOT", "DAY"];
-export const qualities = ["LOW", "MEDIUM", "HIGH", "ULTRA"];
+import { meter, optics, screenVertex } from "./optics";
+export const modes = ["WHOT", "BHOT", "NVG", "EO DAY"];
+export const qualities = ["LOW", "MEDIUM", "HIGH", "ULTRA", "CINEMATIC"];
 export class Sensor {
   renderer: T.WebGLRenderer;
   camera = new T.PerspectiveCamera(30, 1, 1, 3600);
@@ -10,9 +11,22 @@ export class Sensor {
   quality = 2;
   sun = new T.DirectionalLight(0xffedcd, 2.52);
   target = new T.WebGLRenderTarget(1, 1, {
-    minFilter: T.LinearFilter,
+    minFilter: T.LinearMipmapLinearFilter,
+    generateMipmaps: true,
     magFilter: T.LinearFilter,
   });
+  private metering = new T.Scene();
+  private meters = [
+    new T.WebGLRenderTarget(1, 1, { depthBuffer: false }),
+    new T.WebGLRenderTarget(1, 1, { depthBuffer: false }),
+  ];
+  private lastTime = -1;
+  scale = 1;
+  private cold = new Map<
+    T.MeshLambertMaterial | T.MeshStandardMaterial,
+    T.Color
+  >();
+  private sky = new T.HemisphereLight(0xd0e0ff, 0xd7b78d, 1.27);
   post = new T.Scene();
   planeCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   uni = {
@@ -22,6 +36,10 @@ export class Sensor {
     mode: { value: 0 },
     classic: { value: false },
     flash: { value: 0 },
+    muzzle: { value: 0 },
+    dt: { value: 0 },
+    lod: { value: 1 },
+    history: { value: this.meters[0].texture },
   };
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new T.WebGLRenderer({
@@ -45,113 +63,96 @@ export class Sensor {
     this.sun.shadow.normalBias = 0.24;
     this.sun.shadow.bias = -0.00015;
     this.sun.shadow.mapSize.set(4096, 4096);
-    this.scene.add(this.sun, new T.HemisphereLight(0xd0e0ff, 0xd7b78d, 1.27));
+    this.scene.add(this.sun, this.sky);
     this.scene.fog = new T.FogExp2(0xcabda6, 0.00069);
     this.scene.background = new T.Color(0xcabda6);
-    this.post.add(
-      new T.Mesh(
-        new T.PlaneGeometry(2, 2),
-        new T.ShaderMaterial({
-          uniforms: this.uni,
-          depthTest: false,
-          depthWrite: false,
-          vertexShader: `varying vec2 v; void main(){ v=uv; gl_Position=vec4(position.xy,0.,1.); }`,
-          fragmentShader: `
-      uniform sampler2D feed;
-      uniform vec2 pixel;
-      uniform float time,flash;
-      uniform int mode;
-      uniform bool classic;
-      varying vec2 v;
-      float hash(vec2 p){
-        vec3 p3=fract(vec3(p.xyx)*.1031);
-        p3+=dot(p3,p3.yzx+33.33);
-        return fract((p3.x+p3.y)*p3.z);
-      }
-      float lum(vec3 c){return dot(c,vec3(.31,.55,.14));}
-      void main(){
-        vec2 uv=v;
-        vec3 src=texture2D(feed,uv).rgb;
-        vec3 blur=.25*(texture2D(feed,uv+pixel*vec2(.85,.85)).rgb+
-          texture2D(feed,uv-pixel*vec2(.85,.85)).rgb+
-          texture2D(feed,uv+pixel*vec2(-.85,.85)).rgb+
-          texture2D(feed,uv-pixel*vec2(-.85,.85)).rgb);
-        vec2 q=uv-.5;
-        float vignette=1.-.64*dot(q,q);
-        float noise=hash(gl_FragCoord.xy+fract(time)*997.)-.5;
-        vec3 col;
-        if(mode==2){
-          col=pow(max(vec3(0.),src*.91+blur*.09),vec3(.475));
-          col=(col-vec3(.4))*1.21+.407;
-          col*=vec3(1.043,1.,.963);
-          col=mix(col,vec3(lum(col)),.12);
-          col+=vec3(.015,.033,.055)*(1.-smoothstep(.0,.44,lum(col)));
-          col+=vec3(.097,.075,.05)*smoothstep(.53,1.,uv.y);
-          col+=noise*.023;
-        }else{
-          float y=lum(src);
-          float detail=lum(blur);
-          float f=mix(y,detail,.18);
-          float s=pow(clamp((f-.033)*1.57,0.,1.),.78);
-          s+=max(0.,detail-.44)*.43;
-          vec3 halo=.25*(texture2D(feed,uv+vec2(pixel.x*2.35,0.)).rgb+
-            texture2D(feed,uv-vec2(pixel.x*2.35,0.)).rgb+
-            texture2D(feed,uv+vec2(0.,pixel.y*2.35)).rgb+
-            texture2D(feed,uv-vec2(0.,pixel.y*2.35)).rgb);
-          s+=max(0.,lum(halo)-.39)*.26;
-          s+=.5*max(0.,y-.6);
-          if(classic){
-            s=mix(s,pow(max(0.,detail-.028)*1.62,.75),.26);
-            s+=max(0.,lum(halo)-.41)*.55;
-          }
-          if(mode==1)s=1.-s;
-          col=mix(vec3(.026,.043,.055),vec3(.97,.991,1.),clamp(s,0.,1.));
-          col+=noise*.062+sin(gl_FragCoord.y*2.7)*.007;
-          if(classic)col=vec3(lum(col)+noise*.044+sin(gl_FragCoord.y*1.63)*.015);
-        }
-        col=(col+flash*.17)*vignette;
-        gl_FragColor=vec4(col,1.);
-      }`,
-        }),
-      ),
-    );
+    this.renderer.info.autoReset = false;
+    const quad = new T.PlaneGeometry(2, 2);
+    for (const [scene, fragmentShader] of [
+      [this.metering, meter],
+      [this.post, optics],
+    ] as const) {
+      scene.add(
+        new T.Mesh(
+          quad,
+          new T.ShaderMaterial({
+            uniforms: this.uni,
+            depthTest: false,
+            depthWrite: false,
+            vertexShader: screenVertex,
+            fragmentShader,
+          }),
+        ),
+      );
+    }
   }
   setMode(i: number) {
     this.mode = this.uni.mode.value = i;
-    setThermal(i !== 2);
+    const thermal = i < 2;
+    setThermal(thermal);
+    this.sun.intensity = thermal ? 1.32 : i === 2 ? 1.08 : 2.52;
+    this.sky.intensity = thermal ? 1.04 : i === 2 ? 0.75 : 1.27;
+    const fog = this.scene.fog as T.FogExp2;
+    fog.color.setHex(thermal ? 0x808589 : i === 2 ? 0x787f84 : 0xd3c5ad);
+    fog.density = thermal ? 0.00112 : 0.0009;
+    this.scene.background = fog.color;
+    if (!this.cold.size)
+      this.scene.traverse((obj) => {
+        if (obj instanceof T.Mesh && obj.material.userData?.cold)
+          this.cold.set(obj.material, obj.material.color.clone());
+      });
+    this.cold.forEach((base, material) => {
+      material.color.copy(base).multiplyScalar(thermal ? 0.57 : 1);
+      material.emissive.setScalar(thermal ? 0.028 : 0);
+    });
     const canopy = this.scene.getObjectByName("Date palm crowns");
     if (canopy instanceof T.InstancedMesh)
-      canopy.material.emissive.setScalar(i === 2 ? 0 : 0.19);
+      canopy.material.emissive.setScalar(thermal ? 0.069 : 0);
+    this.lastTime = -1;
   }
-  resize(quality = this.quality) {
+  resize(quality = this.quality, scale = 1) {
+    const changed = this.quality !== quality;
+    this.scale = scale;
     this.quality = quality;
     const limit = Math.min(4096, this.renderer.capabilities.maxTextureSize);
     const ratio = Math.min(
       limit / Math.max(innerWidth, innerHeight),
-      Math.min(devicePixelRatio, 1.5) * [0.62, 0.82, 1, 1.22][quality],
+      Math.min(devicePixelRatio, 1.5) *
+        [0.62, 0.82, 1, 1.12, 1.32][quality] *
+        scale,
     );
     const w = Math.round(innerWidth * ratio),
       h = Math.round(innerHeight * ratio);
     this.renderer.setSize(w, h, false);
     this.renderer.shadowMap.enabled = quality > 0;
-    const size = Math.min(limit, quality >= 2 ? 4096 : 2048);
+    const size = Math.min(limit, quality >= 3 ? 4096 : 2048);
     if (this.sun.shadow.mapSize.x !== size) {
       this.sun.shadow.map?.dispose();
       this.sun.shadow.map = null;
       this.sun.shadow.mapSize.set(size, size);
     }
-    this.renderer.shadowMap.needsUpdate = true;
-    this.target.samples = quality === 3 ? 4 : quality === 2 ? 2 : 0;
+    if (changed || !this.sun.shadow.map)
+      this.renderer.shadowMap.needsUpdate = true;
+    this.target.samples = quality >= 3 ? 4 : 0;
+    this.uni.lod.value = Math.max(1, Math.log2(Math.min(w, h)) - 2);
     this.target.setSize(w, h);
     this.uni.pixel.value.set(1 / w, 1 / h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
-  draw(t: number, flash: number) {
+  draw(t: number, flash: number, muzzle: number) {
+    this.renderer.info.reset();
+    this.uni.dt.value = this.lastTime < 0 ? 5 : t - this.lastTime;
+    this.lastTime = t;
+    this.uni.muzzle.value = muzzle;
     this.uni.time.value = t;
     this.uni.flash.value = flash;
     this.renderer.setRenderTarget(this.target);
     this.renderer.render(this.scene, this.camera);
+    this.renderer.setRenderTarget(this.meters[1]);
+    this.renderer.render(this.metering, this.planeCam);
+    this.meters.reverse();
+    this.uni.history.value = this.meters[0].texture;
     this.renderer.setRenderTarget(null);
     this.renderer.render(this.post, this.planeCam);
   }

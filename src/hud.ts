@@ -8,7 +8,10 @@ const pad = (n: number, d = 2) => String(n).padStart(d, "0");
 function write(node: Element, value: string) {
   if (node.textContent !== value) node.textContent = value;
 }
-const shell = (i: number) => `<svg viewBox="0 0 84 24" aria-hidden="true">
+const shell = (i: number) =>
+  i > 2
+    ? `<svg viewBox="0 0 84 24" aria-hidden="true"><path d="M1 1L17 7H65L83 12 65 17H17L1 23 5 12Z"/><path fill="#14191c" d="M15 13H64L60 16H15ZM54 7H58V17H54Z"/></svg>`
+    : `<svg viewBox="0 0 84 24" aria-hidden="true">
 <g transform="translate(0 ${[5, 3, 1][i]}) scale(1 ${[0.58, 0.75, 0.93][i]})">
 <path d="M1 1h3v20H1zM6 2h36l7 3v12l-7 3H6zM51 5h4v12h-4zM57 5h8q9 1 18 6-9 5-18 6h-8Z"/>
 <path fill="#14191c" opacity=".8" d="M8 6h29v1H8zM8 14h35v3H8zM60 13h14l-8 2h-6Z"/>
@@ -20,8 +23,9 @@ export class Hud {
   buttons = weapons.map((w, i) => {
     const b = document.createElement("button");
     b.className = "gun";
-    b.innerHTML = `<div><kbd>${i + 1}</kbd>${shell(i)}</div><div class="ammo"><span><b>${w.name}</b> <small>MM</small></span><em></em></div><i></i>`;
-    b.title = "Select " + w.name + "mm • Press again to reload";
+    b.innerHTML = `<div><kbd>${i + 1}</kbd>${shell(i)}</div><div class="ammo"><span><b>${w.name}</b> <small>${i === 3 ? "MSL" : i === 4 ? "RKT" : "MM"}</small></span><em></em></div><i></i>`;
+    b.title =
+      "Select " + w.name + (i < 3 ? "mm" : "") + " • Press again to reload";
     el("guns").append(b);
     return { b, ammo: b.querySelector("em")!, bar: b.querySelector("i")! };
   });
@@ -29,7 +33,7 @@ export class Hud {
   classic = false;
   classicOptics(x: number, y: number, bearing: number) {
     const c = this.ctx;
-    const radius = Math.min(innerWidth * 0.21, innerHeight * 0.28);
+    const radius = Math.min(innerWidth * 0.235, innerHeight * 0.32);
     c.save();
     c.strokeStyle = "rgba(255,255,255,.82)";
     c.fillStyle = white;
@@ -39,32 +43,52 @@ export class Hud {
     c.translate(Math.round(x) + 0.5, Math.round(y) + 0.5);
     for (let i = 0; i < 4; i++) {
       c.beginPath();
-      c.moveTo(6, 0);
+      c.moveTo(9, 0);
+      c.lineTo(radius * 0.81, 0);
+      c.moveTo(radius * 0.86, 0);
       c.lineTo(radius, 0);
-      for (let j = 1; j <= 6; j++) {
-        const d = (radius * j) / 6;
-        const tick = j % 3 === 0 ? 5 : 2;
+      for (let j = 1; j <= 8; j++) {
+        const d = (radius * j) / 8;
+        const tick = j % 4 === 0 ? 6 : j % 2 === 0 ? 3.5 : 1.75;
         c.moveTo(d, -tick);
         c.lineTo(d, tick);
       }
-      const inset = radius * 0.43;
+      const inset = radius * 0.36;
       c.moveTo(inset - 9, inset);
       c.lineTo(inset, inset);
       c.lineTo(inset, inset - 9);
       c.stroke();
       c.rotate(Math.PI / 2);
     }
-    c.fillRect(-1.5, -1.5, 3, 3);
+    c.fillRect(-1, -1, 2, 2);
     c.restore();
+
+    const compact = innerWidth < 720;
     c.save();
-    c.translate(innerWidth * 0.5, innerHeight * 0.827);
-    c.font = '13px "IBM Plex Mono"';
+    c.translate(innerWidth * 0.5, compact ? innerHeight * 0.795 : 36);
+    c.font = '12px "IBM Plex Mono"';
     c.textAlign = "center";
     c.fillStyle = white;
-    c.shadowColor = "#000a";
-    c.shadowBlur = 2;
-    c.fillText(pad(Math.round(bearing + 360) % 360, 3) + "°", 0, -7);
-    for (let i = -6; i <= 6; i++) c.fillRect(12 * i, 0, 1, i % 3 === 0 ? 8 : 4);
+    c.shadowColor = "#000e";
+    c.shadowBlur = 3;
+    c.fillText(pad(Math.round(bearing + 360) % 360, 3) + "°", 0, -2);
+    for (let i = Math.floor(bearing) - 17; i <= bearing + 17; i++) {
+      const u = (i - bearing) * (compact ? 4 : 6.5);
+      const deg = (i + 360) % 360;
+      c.globalAlpha = Math.min(
+        0.87,
+        Math.max(0, (17 - Math.abs(i - bearing)) * 0.21),
+      );
+      c.fillRect(Math.round(u), 5, 1, i % 5 === 0 ? 8 : 3);
+      if (!compact && i % 10 === 0 && Math.abs(u) > 28)
+        c.fillText(["N", "E", "S", "W"][deg / 90] ?? pad(deg, 3), u, -2);
+    }
+    c.globalAlpha = 1;
+    c.beginPath();
+    c.moveTo(-4, 19);
+    c.lineTo(0, 13);
+    c.lineTo(4, 19);
+    c.fill();
     c.restore();
   }
   resize() {
@@ -110,32 +134,6 @@ export class Hud {
     c.lineTo(5, 9);
     c.lineTo(0, 15);
     c.fill();
-    c.restore();
-  }
-  tracer(
-    camera: PerspectiveCamera,
-    shot: { x: number; y: number; z: number; gun: number; arrival: number },
-    time: number,
-  ) {
-    const c = this.ctx;
-    const to = new Vector3(shot.x, shot.y, shot.z).project(camera);
-    const u = Math.min(1, (shot.arrival - time) / weapons[shot.gun].flight);
-    const tx = ((1 + to.x) * innerWidth) / 2,
-      ty = ((1 - to.y) * innerHeight) / 2;
-    const x = tx + (-innerWidth * 0.2 - tx) * u * u;
-    const y = ty + (innerHeight * 1.25 - ty) * u * u;
-    const grad = c.createLinearGradient(x - 32, y + 26, x, y);
-    grad.addColorStop(0, "rgba(255,230,176,0)");
-    grad.addColorStop(1, "#fff6d2");
-    c.save();
-    c.lineWidth = 1 + shot.gun;
-    c.shadowBlur = 6;
-    c.shadowColor = gold;
-    c.strokeStyle = grad;
-    c.beginPath();
-    c.moveTo(x - 32, y + 26);
-    c.lineTo(x, y);
-    c.stroke();
     c.restore();
   }
   reticle(x: number, y: number, t: number) {
@@ -252,7 +250,8 @@ export class Hud {
       h = innerHeight;
     c.clearRect(0, 0, w, h);
     if (!this.classic) this.compass(bearing);
-    this.drawMap(m, camera);
+    if (!this.classic || document.body.classList.contains("show-map"))
+      this.drawMap(m, camera);
     for (const { obj: o, hp, max } of m.sites) {
       if (!hp) continue;
       const p = new Vector3(o.x, o.h!, o.z).project(camera);
@@ -296,9 +295,10 @@ export class Hud {
     write(el("vision").querySelector("span")!, modes[mode]);
     write(el("zoom").querySelector("b")!, zoom.toFixed(1) + "×");
     el("zoom").querySelector("i")!.style.bottom =
-      (100 * Math.log(zoom)) / Math.log(12) + "%";
+      (100 * Math.log(zoom)) / Math.log(30) + "%";
     this.buttons.forEach(({ b, ammo, bar }, i) => {
       const g = m.guns[i];
+      b.classList.toggle("reloading", !!g.reloading);
       b.classList.toggle("active", m.selected === i);
       b.setAttribute("aria-pressed", String(m.selected === i));
       write(ammo, g.reloading ? g.reloading.toFixed(1) + "s" : pad(g.ammo, 3));

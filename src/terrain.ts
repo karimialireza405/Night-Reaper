@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { outpost } from "./outpost.ts";
+import { parkingBays } from "./units.ts";
 
 // All canvas paths are in world metres. +Z points down the atlas.
 const width = 640,
@@ -15,11 +17,11 @@ function randomSource(seed: number) {
 }
 
 // Periodic value noise shared by the ridged terrain and the tileable detail map.
-function noiseField() {
+function noiseField(period = 256) {
   const rand = randomSource(1129);
   const tile = Float32Array.from({ length: 256 * 256 }, () => rand());
   function sample(i: number, j: number) {
-    return tile[(i & 255) + ((j & 255) << 8)];
+    return tile[(i & (period - 1)) + ((j & (period - 1)) << 8)];
   }
   return (x: number, z: number) => {
     const i = Math.floor(x),
@@ -37,7 +39,9 @@ function noiseField() {
 
 function gravel(noise: ReturnType<typeof noiseField>) {
   const side = 512;
-  const pixels = new Uint8Array(side * side);
+  const pixels = new Uint8Array(side * side * 2);
+  // Fine gravel and soft cloud density use different spatial frequencies.
+  const veil = noiseField(8);
   const rand = randomSource(205);
   for (let y = 0; y < side; y++) {
     for (let x = 0; x < side; x++) {
@@ -47,10 +51,16 @@ function gravel(noise: ReturnType<typeof noiseField>) {
         noise(x / 4, y / 4) * 0.2 +
         noise(x / 8, y / 8) * 0.16 +
         noise(x / 16, y / 16) * 0.14;
-      pixels[y * side + x] = grit * 255;
+      const i = 2 * (y * side + x);
+      pixels[i] = grit * 255;
+      pixels[i + 1] =
+        (veil(x / 64, y / 64) * 0.58 +
+          veil(x / 32, y / 32) * 0.27 +
+          veil(x / 16, y / 16) * 0.15) *
+        255;
     }
   }
-  const texture = new THREE.DataTexture(pixels, side, side, THREE.RedFormat);
+  const texture = new THREE.DataTexture(pixels, side, side, THREE.RGFormat);
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.generateMipmaps = true;
   texture.magFilter = THREE.LinearFilter;
@@ -117,12 +127,130 @@ function compoundAtlas() {
       0.13,
       0.42,
     );
+  // Narrow unsealed spurs curve between the districts and beyond the wall.
+  // Leave the three moving convoy circuits on the paved grid.
+  function spur(
+    x: number,
+    z: number,
+    ax: number,
+    az: number,
+    bx: number,
+    bz: number,
+    ex: number,
+    ez: number,
+  ) {
+    g.save();
+    g.lineCap = "round";
+    function stroke(weight: number, ink: string, offset: number) {
+      const length = Math.hypot(ex - x, ez - z);
+      const ox = (offset * (ez - z)) / length,
+        oz = (offset * (x - ex)) / length;
+      g.beginPath();
+      g.moveTo(x + ox, z + oz);
+      g.bezierCurveTo(ax + ox, az + oz, bx + ox, bz + oz, ex + ox, ez + oz);
+      g.lineWidth = weight;
+      g.strokeStyle = ink;
+      g.stroke();
+    }
+    stroke(12.6, "#75583732", 0);
+    stroke(9.7, "#947e5a84", 0);
+    stroke(8.7, "#ceab79a3", 0);
+    for (let i = 0; i < 8; i++) {
+      const lane = (rand() - 0.5) * 3.95;
+      for (const wheel of [-1.12, 1.12]) {
+        stroke(0.38 + rand() * 0.46, "#3e2d1941", lane + wheel);
+        stroke(0.19, "#e1c19269", lane + wheel - 0.42);
+      }
+    }
+    g.restore();
+  }
+  for (const side of [-1, 1]) {
+    for (let row = 0; row < 4; row++) {
+      const x = 48 * side,
+        z = streets[row];
+      spur(x, z, x + side * 4, z + 28, x - side * 4, z + 49, x, z + 90);
+    }
+    spur(
+      side * 48,
+      side * 90,
+      side * 48,
+      side * 63,
+      side * 5,
+      side * 87,
+      side * 4,
+      side * 59,
+    );
+    spur(
+      side * 48,
+      0,
+      side * 46,
+      side * 26,
+      side * 77,
+      side * 20,
+      side * 95,
+      side * 22,
+    );
+    spur(
+      side * 275,
+      0,
+      side * 253,
+      side * -44,
+      side * 318,
+      side * -62,
+      side * 269,
+      side * -124,
+    );
+    spur(
+      side * 269,
+      side * -124,
+      side * 252,
+      side * -167,
+      side * 290,
+      side * -174,
+      side * 190,
+      side * -212,
+    );
+    spur(
+      side * 240,
+      side * -180,
+      side * 233,
+      side * -220,
+      side * 130,
+      side * -184,
+      side * 80,
+      side * -222,
+    );
+    spur(
+      side * 48,
+      side * 180,
+      side * 63,
+      side * 232,
+      side * 157,
+      side * 165,
+      side * 206,
+      side * 223,
+    );
+    spur(
+      side * 48,
+      side * -90,
+      side * 42,
+      side * -106,
+      side * 45,
+      side * -121,
+      side * 12,
+      side * -112,
+    );
+  }
   for (const [w, fill] of [
     [20, "#65573840"],
     [17, "#968569"],
     [14, "#635e55"],
   ] as const) {
-    for (const x of avenues) rect(x - w / 2, -240, w, 480, fill);
+    for (const x of avenues) {
+      if (Math.abs(x) !== 48) rect(x - w / 2, -240, w, 480, fill);
+      else if (x === -48)
+        for (const z of [-240, 180]) rect(x - w / 2, z, w, 60, fill);
+    }
     for (const z of streets) rect(-320, z - w / 2, 640, w, fill);
   }
 
@@ -130,7 +258,7 @@ function compoundAtlas() {
     g.save();
     g.translate(x, z);
     g.rotate(angle);
-    const paint = "#ded6ba9e";
+    const paint = rand() < 0.34 ? "#ded6ba4e" : "#ded6ba93";
     for (const s of [-1, 1]) {
       // Narrow longitudinal resurfacing seams, aggregate and faded tyre tracks.
       rect(0, s * 6.3 - 0.1, len, 0.2, paint);
@@ -166,8 +294,10 @@ function compoundAtlas() {
   }
   for (const z of streets)
     for (const x of [-336, ...avenues]) lane(x + 8, z, 80, 0);
-  for (const x of avenues)
+  for (const x of avenues) {
+    if (Math.abs(x) === 48) continue;
     for (const z of [-270, ...streets]) lane(x, z + 8, 74, Math.PI / 2);
+  }
   // Two concrete helipads beyond the west and east walls.
   for (const side of [-1, 1]) {
     g.save();
@@ -217,8 +347,11 @@ function compoundAtlas() {
       g.save();
       g.translate(avenues[col] + 48, streets[row] + 45);
       // Slab joints beneath the buildings and a recessed loading apron.
+      const yardTone = ["#988969", "#a08e71", "#b09b7d", "#8c8672", "#b09f85"][
+        (row * 7 + col * 3 + Math.floor(rand() * 5)) % 5
+      ];
       rect(-37.6, -33.5, 75.2, 38, "#726654");
-      rect(-37, -33, 74, 37, "#a69b85");
+      rect(-37, -33, 74, 37, yardTone);
       for (let i = 0; i < 12; i++)
         for (let j = 0; j < 6; j++) {
           const x = -37 + (i * 74) / 12,
@@ -239,14 +372,16 @@ function compoundAtlas() {
       const asphalt = (col + row * 2) % 3 !== 0;
       rect(-36, 6.5, 72, 13, asphalt ? "#736c5f" : "#9f8d72");
       const stripe = asphalt ? "#e7d8b287" : "#e7d8b25c";
-      for (let i = 0; i <= 10; i++) {
-        const x = -35 + i * 7;
+      const bays = parkingBays(col, row),
+        pitch = 70 / bays;
+      for (let i = 0; i <= bays; i++) {
+        const x = -35 + i * pitch;
         rect(x - 0.11, 7.5, 0.22, 10.6, stripe);
-        if (i === 10) continue;
-        rect(x, 7.5, 7, 0.2, stripe);
-        stain(x + 3.5, 13, 2.7, 0.48, 0.8);
+        if (i === bays) continue;
+        rect(x, 7.5, pitch, 0.2, stripe);
+        stain(x + pitch / 2, 13, 2.7, 0.48, 0.8);
         for (let j = 0; j < 4; j++) {
-          const dx = x + 2.05 + (j % 2) * 2.8 + rand() * 0.32;
+          const dx = x + pitch / 2 - 1.45 + (j % 2) * 2.8 + rand() * 0.32;
           const reach = 6 + rand() * 14;
           const sign = rearParking ? -1 : 1;
           g.strokeStyle = "#231e1630";
@@ -281,6 +416,23 @@ function compoundAtlas() {
       g.restore();
     }
 
+  // Crosswinds drop streaks of sand on the lee side of road intersections.
+  for (let i = 0; i < 410; i++) {
+    const x =
+      avenues[Math.floor(rand() * avenues.length)] + 22 * (rand() - 0.5);
+    const z = (rand() - 0.5) * 360;
+    g.save();
+    g.translate(x, z);
+    g.rotate(-0.43 + rand() * 0.15);
+    const size = 5 + rand() * 21;
+    const fan = g.createRadialGradient(0, 0, 0, 0, 0, size);
+    fan.addColorStop(0, "#c6a6787c");
+    fan.addColorStop(1, "#b09a7800");
+    g.scale(1, 0.06 + rand() * 0.21);
+    g.fillStyle = fan;
+    g.fillRect(-size, -size, 2 * size, 2 * size);
+    g.restore();
+  }
   // Repair seams, loose aggregate, oil spills and dry runoff.
   for (let i = 0; i < 1600; i++) {
     let x = rand() * 500 - 250,
@@ -335,7 +487,7 @@ function axis(flat: number) {
 function valley(noise: ReturnType<typeof noiseField>) {
   const smooth = THREE.MathUtils.smoothstep;
   function elevation(x: number, z: number) {
-    const d = Math.max(Math.abs(x) - 270, Math.abs(z) - 210);
+    const d = Math.max(Math.abs(x) - 295, Math.abs(z) - 210);
     if (d <= 0) return 0;
     const u = x + noise(x / 150, z / 150) * 70;
     const v = z + noise(x / 140 + 200, z / 140) * 70;
@@ -378,11 +530,13 @@ function valley(noise: ReturnType<typeof noiseField>) {
     vertexColors: true,
   });
   const aggregate = gravel(noise);
+  const conditions = { value: new THREE.Vector2() };
   material.onBeforeCompile = (shader) => {
     shader.uniforms.aggregate = { value: aggregate };
+    shader.uniforms.conditions = conditions;
     shader.uniforms.sand = { value: new THREE.Color(sand) };
     shader.fragmentShader =
-      "uniform sampler2D aggregate; uniform vec3 sand;\n" +
+      "uniform sampler2D aggregate; uniform vec3 sand; uniform vec2 conditions;\n" +
       shader.fragmentShader;
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <map_fragment>",
@@ -399,20 +553,34 @@ function valley(noise: ReturnType<typeof noiseField>) {
       accessWay += 0.16 * (1.0-smoothstep(0.06,0.22,abs(road-6.3)));
       vec3 base = mix(pavement,accessWay,outer);
       base = mix(base, sand,smoothstep(0.14,0.44,dust+fleck*0.5)*0.46);
-      diffuseColor.rgb *= base * clamp(1.0+fleck*1.6+dust*1.15+largeGrain*1.05,0.26,1.86);
+      vec2 wind=vec2(-.008,-.0027)*conditions.x;
+      float cloud=texture2D(aggregate,m/910.+wind).g;
+      float shelter=smoothstep(.35,.68,cloud);
+      float pockets=texture2D(aggregate,m.yx/137.).g-.5;
+      float detail=clamp(1.0+fleck*1.48+dust*1.11+largeGrain*.91,0.29,1.82);
+      // Stone, packed earth, and tarmac cool at different rates. IR
+      // retains a weaker imprint of the moving cloud layer than daylight.
+      float mass=smoothstep(.09,.31,base.r);
+      float temperature=mix(.168,.357,mass)+.145*pockets+.046*largeGrain;
+      base=mix(base,vec3(temperature),conditions.y*.84);
+      diffuseColor.rgb *= base*detail*(1.-shelter*mix(.31,.094,conditions.y));
     `,
     );
   };
   const ground = new THREE.Mesh(geometry, material);
   ground.name = "Dry lake and garrison";
   ground.receiveShadow = true;
-  return { ground, elevation };
+  return { ground, elevation, conditions };
 }
 
-export function terrain(scene: THREE.Scene): void {
-  const { ground, elevation } = valley(noiseField());
+export function terrain(scene: THREE.Scene) {
+  const { ground, elevation, conditions } = valley(noiseField());
   scene.add(ground);
   scenery(scene, elevation);
+  scene.userData.conditions = conditions;
+  return (time: number, thermal: boolean) => {
+    conditions.value.set(time, thermal ? 1 : 0);
+  };
 }
 
 function scenery(
@@ -433,6 +601,7 @@ function scenery(
       capacity,
     );
     mesh.count = 0;
+    mesh.material.userData.cold = name === "Perimeter walls and lights";
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.name = name;
@@ -447,9 +616,10 @@ function scenery(
       tint: number,
       angle = 0,
       tilt = 0,
+      roll = 0,
     ) => {
       pose.position.set(x, y, z);
-      pose.rotation.set(tilt, angle, 0, "YXZ");
+      pose.rotation.set(tilt, angle, roll, "YXZ");
       pose.scale.set(w, h, d);
       pose.updateMatrix();
       mesh.setMatrixAt(mesh.count, pose.matrix);
@@ -460,7 +630,7 @@ function scenery(
   const box = batch(
     "Perimeter walls and lights",
     new THREE.BoxGeometry(),
-    1500,
+    4800,
   );
   const stone = batch("Rock scree", new THREE.DodecahedronGeometry(1, 0), 750);
   const bush = batch("Scrub", new THREE.IcosahedronGeometry(1, 0), 1800);
@@ -564,6 +734,7 @@ function scenery(
       }
     }
   }
+  outpost(box, cables, randomSource(517));
   const lines = new THREE.BufferGeometry();
   lines.setAttribute("position", new THREE.Float32BufferAttribute(cables, 3));
   const wire = new THREE.LineSegments(

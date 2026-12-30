@@ -248,6 +248,27 @@ export function palms(scene: THREE.Scene): void {
     }
   }
 
+  // Sparse young offshoots on the irrigation cuts. Keep the existing palm
+  // sequence ahead of the additional groves in the vertex batches.
+  const legacyCount = positions.length;
+  for (const [x, z, count] of [
+    [-38, -30, 3],
+    [38, -27, 3],
+    [57, 19, 3],
+    [-133, 30, 3],
+    [156, -141, 2],
+    [-38, 114, 2],
+    [155, 56, 2],
+    [-227, 202, 4],
+    [214, -204, 4],
+  ]) {
+    for (let i = 0; i < count; i++)
+      positions.push(
+        Math.abs(z) > 198
+          ? [x + i * 4.2, z + Math.sin(i * 2) * 2]
+          : [x + Math.sin(i * 2.7), z + i * 4.35],
+      );
+  }
   const stems = new THREE.InstancedMesh(
     trunk(),
     new THREE.MeshLambertMaterial({ map: bark(rand) }),
@@ -272,7 +293,7 @@ export function palms(scene: THREE.Scene): void {
   const tree = new THREE.Object3D();
   positions.forEach(([x, z], i) => {
     const girth = 0.76 + rand() * 0.35;
-    const height = 0.66 + rand() * 0.63;
+    const height = (i < legacyCount ? 1 : 0.64) * (0.66 + rand() * 0.63);
     tree.position.set(x, 0, z);
     tree.scale.set(girth, height, girth);
     tree.rotation.y = rand() * tau;
@@ -290,6 +311,22 @@ export function palms(scene: THREE.Scene): void {
   stems.name = "Date palm trunks";
   leaves.name = "Date palm crowns";
   bases.name = "Date palm contact shadows";
+  // Bend frond tips with the same wind clock that drives cloud shadow drift.
+  const wind = scene.userData.conditions ?? { value: new THREE.Vector2() };
+  leaves.material.onBeforeCompile = (shader) => {
+    shader.uniforms.wind = wind;
+    shader.vertexShader =
+      "uniform vec2 wind;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+      vec2 locationXZ=instanceMatrix[3].xz;
+      float gustPhase=wind.x*1.72-dot(locationXZ,vec2(.13,-.05));
+      float gust=sin(gustPhase)+.37*sin(gustPhase*2.9+position.z);
+      float bend=uv.x*uv.x;
+      transformed += vec3(.155,-.12,.06)*bend*gust;`,
+      );
+  };
   leaves.castShadow = stems.castShadow = true;
   leaves.receiveShadow = stems.receiveShadow = true;
   scene.add(stems, leaves, bases);

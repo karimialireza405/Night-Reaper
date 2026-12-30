@@ -26,11 +26,30 @@ export const weapons = [
     power: 195,
     flight: 0.38,
   },
+  {
+    name: "WISP",
+    capacity: 4,
+    cycle: 1.8,
+    reload: 6,
+    radius: 19,
+    power: 235,
+    flight: 1.75,
+  },
+  {
+    name: "EMBER",
+    capacity: 2,
+    cycle: 2.45,
+    reload: 8,
+    radius: 32,
+    power: 280,
+    flight: 2.25,
+  },
 ];
 export type Destructible = {
   x: number;
   z: number;
   kind: string;
+  damage?: (lost: number, x: number, z: number) => void;
   destroy: () => void;
   w?: number;
   d?: number;
@@ -61,17 +80,26 @@ export class Mission {
       const hp =
         obj.kind === "tank"
           ? 85
-          : obj.kind === "truck"
-            ? 37
-            : obj.kind === "troop"
-              ? 10
-              : 140;
+          : obj.kind === "apc"
+            ? 62
+            : obj.kind === "truck"
+              ? 37
+              : obj.kind === "troop"
+                ? 10
+                : 140;
       return {
         obj,
         hp,
         max: hp,
         marked: false,
-        size: obj.kind === "tank" ? 3.2 : obj.kind === "truck" ? 2.9 : 0.62,
+        size:
+          obj.kind === "tank"
+            ? 3.2
+            : obj.kind === "apc"
+              ? 3
+              : obj.kind === "truck"
+                ? 2.9
+                : 0.62,
       };
     });
     const buildings = this.targets.filter((t) => t.obj.w);
@@ -130,7 +158,8 @@ export class Mission {
   }
   impact(x: number, z: number, i: number) {
     const w = weapons[i],
-      destroyed: Target[] = [];
+      destroyed: Target[] = [],
+      breached: Target[] = [];
     let hits = 0,
       points = 0;
     for (const t of this.targets) {
@@ -147,7 +176,12 @@ export class Mission {
         : Math.max(0, Math.hypot(dx, dz) - t.size);
       if (distance >= w.radius) continue;
       hits++;
+      const wasIntact = t.hp > t.max * 0.6;
       t.hp = Math.max(0, t.hp - w.power * (1 - distance / w.radius));
+      if (o.damage) {
+        o.damage(1 - t.hp / t.max, x, z);
+        if (wasIntact && t.hp > 0 && t.hp <= t.max * 0.6) breached.push(t);
+      }
       if (t.hp === 0) {
         o.destroy();
         destroyed.push(t);
@@ -157,14 +191,16 @@ export class Mission {
           ? 500
           : o.kind === "tank"
             ? 100
-            : o.kind === "truck"
-              ? 40
-              : o.w
-                ? 75
-                : 5;
+            : o.kind === "apc"
+              ? 60
+              : o.kind === "truck"
+                ? 40
+                : o.w
+                  ? 75
+                  : 5;
       }
     }
     this.score += points;
-    return { hits, points, destroyed };
+    return { hits, points, destroyed, breached };
   }
 }

@@ -1,9 +1,11 @@
 import * as THREE from "three";
+import { crowd, patrol, stride, type Foot, type Footprint } from "./crowd.ts";
+import { wake } from "./wake.ts";
 
 export type Unit = {
   x: number;
   z: number;
-  kind: "tank" | "truck" | "troop";
+  kind: "tank" | "truck" | "apc" | "troop";
   destroy: () => void;
 };
 
@@ -72,14 +74,53 @@ const engine = new THREE.MeshLambertMaterial({ vertexColors: true });
 const soldier = new THREE.MeshLambertMaterial({ vertexColors: true });
 const boots = new THREE.MeshLambertMaterial({ vertexColors: true });
 const burnt = new THREE.MeshLambertMaterial({ vertexColors: true });
+const wheelPaint = new THREE.MeshLambertMaterial({ vertexColors: true });
+// Figure temperature comes from clothing, skin, helmet and equipment
+// independently of the visible albedo. Keep the wide silhouette readable.
+soldier.onBeforeCompile = (shader) => {
+  shader.vertexShader =
+    "varying float signature;\n" +
+    shader.vertexShader.replace(
+      "#include <begin_vertex>",
+      `#include <begin_vertex>
+    signature = position.y < .5 ? .68 : position.z < -.198 ? .32 : position.y > 1.72 ? .49 : position.y > 1.5 ? 1. : .78;`,
+    );
+  shader.fragmentShader =
+    "varying float signature;\n" +
+    shader.fragmentShader.replace(
+      "#include <emissivemap_fragment>",
+      `#include <emissivemap_fragment>
+    totalEmissiveRadiance *= signature;`,
+    );
+};
+const heatVision = { value: 0 };
+burnt.onBeforeCompile = (shader) => {
+  shader.uniforms.heatVision = heatVision;
+  shader.vertexShader =
+    "attribute float residual; varying float hotMetal;\n" +
+    shader.vertexShader.replace(
+      "#include <begin_vertex>",
+      `#include <begin_vertex>
+  hotMetal = residual * clamp(.29 + .41 * position.y + .14 * sin(4. * position.z), .0, 1.);`,
+    );
+  shader.fragmentShader =
+    "uniform float heatVision; varying float hotMetal;\n" +
+    shader.fragmentShader.replace(
+      "#include <emissivemap_fragment>",
+      `#include <emissivemap_fragment>
+    totalEmissiveRadiance += hotMetal * mix(vec3(.33,.032,.004),vec3(.86),heatVision);`,
+    );
+};
 
 export function setThermal(on: boolean) {
+  heatVision.value = on ? 1 : 0;
+  wheelPaint.emissive.setScalar(on ? 0.09 : 0);
   armor.emissive.setScalar(on ? 0.185 : 0);
   turretPaint.emissive.setScalar(on ? 0.34 : 0);
   truckPaint.emissive.setScalar(on ? 0.1 : 0);
   engine.emissive.setScalar(on ? 2 : 0);
-  soldier.emissive.setScalar(on ? 2 : 0);
-  boots.emissive.setScalar(on ? 0.81 : 0);
+  soldier.emissive.setScalar(on ? 0.91 : 0);
+  boots.emissive.setScalar(on ? 0.55 : 0);
 }
 
 // Local +Z is forward. Each assembly is batched into one flat-shaded,
@@ -204,16 +245,16 @@ function tankModel() {
   for (const s of [-1, 1]) {
     hull.box(s * 1.41, 0.47, 0, 0.68, 0.88, 6.4, 0x2a2922, 0.68, 7);
     for (let n = 0; n < 6; n++) {
-      hull.cylinder(
-        s * 1.73,
-        0.46,
-        -2.66 + n * 1.06,
-        0.4,
-        0.12,
-        0x665f43,
-        "x",
-        7,
+      hull.box(
+        s * 1.846,
+        1.18,
+        -2.65 + n * 1.06,
+        0.08,
+        0.28,
+        0.84,
+        n % 2 ? edge : dark,
       );
+      hull.box(s * 1.893, 1.17, -2.86 + n * 1.06, 0.04, 0.07, 0.07, steel);
       hull.box(
         s * 1.77,
         0.99,
@@ -246,6 +287,31 @@ function tankModel() {
     turret.box(s * 1.41, 2.33, -0.77, 0.37, 0.05, 0.13, edge);
     turret.box(s * 0.95, 2.35, -1.15, 0.49, 0.05, 0.16, edge);
     turret.box(s * 1.39, 2.33, -1.21, 0.37, 0.05, 0.13, edge);
+  }
+  for (const s of [-1, 1]) {
+    for (let k = 0; k < 4; k++) {
+      turret.cylinder(
+        s * 1.47,
+        2.18,
+        1.28 - k * 0.185,
+        0.08,
+        0.34,
+        steel,
+        "x",
+        6,
+      );
+      turret.box(
+        s * 0.86,
+        2.36,
+        1.21 - k * 0.21,
+        0.65,
+        0.085,
+        0.17,
+        k % 2 ? edge : paint,
+      );
+    }
+    hull.cylinder(s * 1.42, 1.78, -2.68, 0.22, 1.22, steel, "z");
+    hull.box(s * 1.42, 1.975, -2.68, 0.13, 0.09, 1.29, dark);
   }
   turret.box(0.66, 2.72, -0.36, 0.12, 0.48, 0.14, steel);
   turret.box(0.66, 2.94, -0.1, 0.11, 0.14, 1.12, steel);
@@ -298,28 +364,117 @@ function truckModel() {
       -0.18,
     );
     body.box(s * 1.42, 2.31, 2.8, 0.24, 0.31, 0.13, 0x4a483c);
-    for (const z of [-3.02, -1.55, 2.76]) {
-      body.cylinder(s * 1.11, 0.58, z, 0.57, 0.53, 0x272822, "x", 10);
-      body.cylinder(s * 1.39, 0.58, z, 0.31, 0.1, 0x5c5b44, "x", 8);
+    body.box(s * 1.28, 1.75, 2.65, 0.09, 0.08, 0.48, 0xb7af8e);
+    body.box(s * 1.34, 1.22, -2.23, 0.14, 0.12, 3.8, 0x4a4b41);
+    body.box(s * 1.21, 0.84, -4, 0.23, 0.18, 0.11, 0xac3319);
+    for (let n = 0; n < 7; n++)
+      body.box(s * 1.33, 1.49, -3.52 + n * 0.66, 0.07, 0.61, 0.07, 0x817c58);
+  }
+  body.cylinder(1.09, 2.35, 0.96, 0.095, 2.52, 0x363430, "y");
+  body.cylinder(-0.96, 3.63, 1.35, 0.025, 1.68, 0x34372e, "y", 5);
+  return [body.build(), heat.build()];
+}
+
+function apcModel() {
+  const hull = new Parts(),
+    deck = new Parts();
+  const paint = 0x9a916d,
+    steel = 0x48483b;
+  hull.box(0, 1.04, 0, 2.32, 1, 6.42, steel, 3.12, 6.96, 0.06, 0.36);
+  hull.box(0, 1.72, 0.05, 3.14, 0.91, 6.99, paint, 2.6, 5.75, -0.4, 0.36);
+  hull.cylinder(0, 2.23, -0.33, 1.02, 0.16, steel, "y", 12);
+  hull.box(0, 2.52, -0.26, 1.73, 0.54, 1.68, 0x796f51, 1.33, 1.27, 0, 0.26);
+  hull.cylinder(0.15, 2.61, 1.36, 0.1, 2.45, steel, "z");
+  hull.cylinder(0.55, 3.23, -0.87, 0.022, 2.18, steel, "y", 5);
+  for (const s of [-1, 1]) {
+    hull.box(s * 0.59, 2.12, 2.25, 0.84, 0.21, 0.37, 0x29302a);
+    hull.box(s * 1.12, 1.64, 3.31, 0.38, 0.21, 0.14, 0xd4cfae);
+    hull.box(s * 0.55, 1.35, -3.36, 0.95, 1.3, 0.12, steel);
+    deck.box(s * 0.65, 2.18, -2.26, 1.04, 0.1, 1.14, steel);
+    for (let n = 0; n < 5; n++) {
+      hull.box(
+        s * 1.53,
+        1.66,
+        -2.46 + n * 1.17,
+        0.23,
+        0.54,
+        1.1,
+        n % 2 ? 0xa9a07b : 0x797153,
+      );
+      hull.box(s * 0.65, 2.25, -2.63 + n * 0.2, 1.07, 0.08, 0.085, paint);
     }
   }
-  return [body.build(), heat.build()];
+  return [hull.build(), deck.build()];
+}
+
+function wheelModel() {
+  const wheel = new Parts();
+  wheel.cylinder(0, 0, 0, 1, 0.85, 0x272822, "x", 12);
+  wheel.cylinder(0, 0, 0, 0.66, 0.92, 0x6a654a, "x", 10);
+  wheel.cylinder(0, 0, 0, 0.24, 0.99, 0x282821, "x");
+  for (let n = 0; n < 6; n++) {
+    const a = (n * Math.PI) / 3;
+    wheel.cylinder(
+      0,
+      Math.sin(a) * 0.47,
+      Math.cos(a) * 0.47,
+      0.081,
+      0.955,
+      n ? 0x38352e : 0xd9c899,
+      "x",
+      4,
+    );
+  }
+  return wheel.build();
 }
 
 function infantryModel() {
   const body = new Parts(),
-    leg = new Parts();
-  body.box(0, 1.18, 0, 0.43, 0.65, 0.32, 0x94896b, 0.54, 0.35, 0, 0.07);
-  body.box(0, 1.24, -0.22, 0.41, 0.53, 0.2, 0x544f38);
-  body.box(0, 1.62, 0.03, 0.24, 0.24, 0.24, 0x996c4e);
-  body.box(0, 1.76, 0.03, 0.36, 0.21, 0.38, 0x797557, 0.27, 0.25, 0, 0.085);
-  body.box(-0.29, 1.31, 0.1, 0.16, 0.21, 0.49, 0x6e6a52);
-  body.box(0.29, 1.3, 0.03, 0.16, 0.22, 0.36, 0x6e6a52);
-  body.box(0.12, 1.32, 0.33, 0.095, 0.134, 0.58, 0x2e3027);
-  body.box(0.12, 1.33, 0.68, 0.054, 0.072, 0.35, 0x252822);
-  leg.box(0, -0.38, 0, 0.2, 0.79, 0.24, 0x6d644c);
-  leg.box(0, -0.8, 0.046, 0.2, 0.19, 0.34, 0x3a3528);
-  return [body.build(), leg.build()];
+    thigh = new Parts(),
+    shin = new Parts(),
+    arm = new Parts(),
+    foot = new Parts();
+  const fatigues = 0x73684f,
+    armor = 0x5b5940,
+    skin = 0x956952;
+  body.box(0, 1.03, 0, 0.4, 0.32, 0.28, fatigues, 0.42, 0.3, 0, 0.055);
+  body.box(0, 1.28, 0, 0.39, 0.45, 0.32, 0x908166, 0.5, 0.34, 0, 0.076);
+  body.box(0, 1.23, -0.22, 0.39, 0.46, 0.2, armor, 0.37, 0.18, 0, 0.045);
+  body.box(0, 1.56, 0, 0.18, 0.18, 0.19, skin);
+  body.box(0, 1.66, 0.038, 0.24, 0.23, 0.23, skin, 0.28, 0.26, 0, 0.045);
+  body.box(0, 1.78, 0.01, 0.355, 0.195, 0.38, armor, 0.24, 0.22, 0, 0.075);
+  body.box(0, 1.73, 0.17, 0.3, 0.04, 0.12, fatigues);
+  body.box(0, 1.67, 0.164, 0.25, 0.075, 0.05, 0x31332e);
+  body.box(0, 1.05, 0, 0.445, 0.1, 0.325, 0x353229);
+  for (const side of [-1, 1]) {
+    body.box(side * 0.12, 1.17, 0.174, 0.15, 0.23, 0.089, armor);
+    body.box(side * 0.14, 1.28, -0.33, 0.047, 0.43, 0.042, fatigues);
+    body.box(side * 0.148, 1.655, 0.01, 0.046, 0.16, 0.17, 0x443f34);
+  }
+  // Slung equipment leaves both arms free while running.
+  body.box(0.21, 1.28, -0.29, 0.087, 0.6, 0.11, 0x2e3027);
+  body.box(0.21, 1.71, -0.29, 0.037, 0.31, 0.05, 0x252822);
+  thigh.box(0, -0.22, 0, 0.171, 0.46, 0.193, fatigues, 0.2, 0.234, 0, 0.05);
+  thigh.box(0, -0.4, 0.07, 0.167, 0.16, 0.104, armor);
+  shin.box(0, -0.215, 0, 0.146, 0.458, 0.152, fatigues, 0.17, 0.182, 0, 0.039);
+  shin.box(0, -0.39, 0, 0.16, 0.16, 0.176, 0x3a3528);
+  foot.box(
+    0,
+    -0.041,
+    0.051,
+    0.172,
+    0.12,
+    0.305,
+    0x322f25,
+    0.158,
+    0.22,
+    -0.03,
+    0.026,
+  );
+  arm.box(0, -0.132, 0, 0.135, 0.335, 0.16, fatigues, 0.176, 0.19, 0, 0.041);
+  arm.box(0, -0.292, 0.11, 0.129, 0.15, 0.31, 0x84775f);
+  arm.box(0, -0.29, 0.287, 0.133, 0.137, 0.144, 0x443b2d);
+  return [body, thigh, shin, foot, arm].map((p) => p.build());
 }
 
 // Silhouette models preserve hot areas and the gait in wide shots, where
@@ -330,10 +485,16 @@ function silhouettes() {
     lorry = new Parts(),
     man = new Parts(),
     foot = new Parts();
-  hull.box(0, 0.84, 0, 3.55, 1.42, 7.1, 0x94896b, 3.4, 6.6, -0.2);
-  turret.box(0, 1.92, 0, 3.15, 0.85, 3.9, 0xa49b73, 2.7, 3.6);
+  hull.box(0, 1.04, 0, 3.55, 1.02, 7.1, 0x94896b, 3.4, 6.6, -0.2, 0.3);
+  for (const s of [-1, 1]) {
+    hull.box(s * 1.42, 0.51, 0, 0.7, 0.98, 6.42, 0x2d2b24, 0.7, 7);
+    turret.box(s * 0.65, 2.4, -0.49, 0.78, 0.14, 0.83, 0x716544);
+    lorry.box(s * 1.09, 0.51, -2.36, 0.63, 0.95, 2.49, 0x292620);
+    lorry.box(s * 1.09, 0.51, 2.77, 0.63, 0.95, 1.05, 0x292620);
+  }
+  turret.box(0, 1.92, 0, 3.15, 0.85, 3.9, 0xa49b73, 2.7, 3.6, -0.15, 0.42);
   turret.box(0, 2.1, 3.8, 0.34, 0.3, 4.7, 0x696950);
-  lorry.box(0, 1.22, 0, 2.6, 1.68, 8, 0x5d5e43);
+  lorry.box(0, 1.12, 0, 2.6, 1.22, 8, 0x5d5e43);
   lorry.box(0, 2.42, -1.58, 2.67, 1.38, 5.04, 0x9f936e, 2.36, 5);
   lorry.box(0, 2.24, 2.1, 2.4, 1.07, 1.95, 0x414836);
   man.box(0, 1.19, 0.08, 0.68, 0.68, 0.48, 0x94896b, 0.8, 0.42);
@@ -342,7 +503,7 @@ function silhouettes() {
   return [hull, turret, lorry, man, foot].map((part) => part.build());
 }
 
-function wreckModel() {
+function wreckModel(truck = false) {
   const wreck = new Parts();
   wreck.box(0, 0.66, 0, 3.14, 1.12, 6.76, 0x352e27, 3, 6.28, 0, 0.32);
   wreck.box(0, 1.21, 0.17, 2.38, 0.49, 4.74, 0x1e1a17, 1.81, 4, -0.23, 0.52);
@@ -351,7 +512,54 @@ function wreckModel() {
   wreck.box(0.73, 1.71, 1.66, 0.35, 0.17, 2.82, 0x31271e, 0.12, 2.76, -0.22);
   for (const s of [-1, 1])
     wreck.box(s * 1.42, 0.51, 0, 0.53, 0.98, 6.6, 0x151410);
-  return wreck.build();
+  if (truck) {
+    wreck.box(
+      0,
+      1.51,
+      2.19,
+      2.57,
+      1.32,
+      1.95,
+      0x382f25,
+      2.17,
+      1.73,
+      -0.18,
+      0.1,
+    );
+    wreck.box(0, 1.94, 3.14, 2.13, 0.46, 0.13, 0x151410);
+    for (let i = 0; i < 5; i++) {
+      const h = 1.44 + Math.sin(i * 2) * 0.34;
+      wreck.box(0, h, -3.37 + i * 0.96, 2.47, 0.17, 0.17, 0x27241d);
+      wreck.box(1.13, h - 0.39, -3.37 + i * 0.96, 0.14, 0.8, 0.14, 0x26221b);
+    }
+  } else {
+    wreck.cylinder(-0.29, 1.6, -0.21, 1.11, 0.25, 0x191510, "y", 10);
+    wreck.box(
+      -0.61,
+      1.78,
+      -0.31,
+      2.44,
+      0.68,
+      2.55,
+      0x30291f,
+      1.9,
+      1.81,
+      -0.32,
+      0.21,
+    );
+    wreck.cylinder(-0.73, 1.93, 2.54, 0.136, 3.6, 0x1e1a15, "z");
+  }
+  for (const s of [-1, 1])
+    for (let i = 0; i < (truck ? 3 : 6); i++) {
+      const z = truck ? [-2.8, -1.34, 2.67][i] : i * 1.04 - 2.59;
+      wreck.cylinder(s * 1.66, 0.38, z, 0.36, 0.25, 0x2c2922, "x", 7);
+    }
+  const geo = wreck.build();
+  geo.setAttribute(
+    "residual",
+    new THREE.InstancedBufferAttribute(new Float32Array(312), 1),
+  );
+  return geo;
 }
 
 function softShadow() {
@@ -380,33 +588,22 @@ function softShadow() {
 }
 
 type Vehicle = Unit & {
+  kind: "truck" | "tank" | "apc";
   dead: boolean;
   index: number;
   yaw: number;
   turretYaw: number;
   tint: THREE.Color;
   distance: number;
+  speed: number;
+  travel: number;
+  phase: number;
+  death: number;
+  wreckSlot: number;
+  wake: number;
+  offset: number;
+  lean: number;
 };
-
-type Foot = Unit & {
-  dead: boolean;
-  index: number;
-  yaw: number;
-  step: number;
-  pace: number;
-  wait: number;
-  destinationX: number;
-  destinationZ: number;
-  startX: number;
-  startZ: number;
-  boundsX: number;
-  boundsZ: number;
-  group: ReturnType<typeof patrol>;
-};
-
-function patrol(phase: number, speed: number) {
-  return { phase, speed, x: 0, z: 0, yaw: 0, stride: 0 };
-}
 
 // Measure the route by arc length. Vehicles maintain their intervals while
 // negotiating the rounded corners, and queue behind a wreck if blocked.
@@ -440,26 +637,75 @@ function circuit(width: number, depth: number, radius: number, cruise: number) {
       z = vertical / 2 + radius * Math.sin(d);
       yaw = -d;
     }
-    car.x = x * sign;
-    car.z = z * sign;
-    car.yaw = yaw + (sign < 0 ? Math.PI : 0);
+    const heading = yaw + (sign < 0 ? Math.PI : 0);
+    car.x = x * sign + Math.cos(heading) * car.offset;
+    car.z = z * sign - Math.sin(heading) * car.offset;
+    car.yaw = heading + car.lean;
   }
   function advance(dt: number, alert: boolean) {
-    const travel = dt * cruise * (alert ? 1.68 : 1);
+    // The two broad avenues can pass a wreck on the spare lane. At the
+    // central U-turn, both lanes carry traffic so a blocked convoy queues.
+    const lane = width > 200 ? -4.6 : 4.6;
     for (let i = 0; i < cars.length; i++) {
-      const car = cars[i];
-      if (car.dead) continue;
-      const next = cars[(i + 1) % cars.length];
-      const gap = (length + next.distance - car.distance) % length;
-      car.distance =
-        (car.distance + Math.min(travel, Math.max(0, gap - 12))) % length;
-      pose(car);
+      const c = cars[i];
+      if (c.dead) continue;
+      let gap = length,
+        sidestep = 0;
+      for (let j = 1; j < cars.length; j++) {
+        const next = cars[(i + j) % cars.length];
+        const diff = (length + next.distance - c.distance) % length;
+        if (!next.dead || depth < 8 || Math.abs(next.offset) > 1) {
+          gap = diff;
+          break;
+        }
+        if (diff < 30) sidestep = lane;
+      }
+      if (depth > 8) {
+        // Remain in the passing lane until the rear of the hull clears.
+        for (const other of cars)
+          if (
+            other.dead &&
+            (length + c.distance - other.distance) % length < 12
+          ) {
+            sidestep = lane;
+            break;
+          }
+      }
+      const target = Math.min(
+        cruise * (alert ? 1.58 : 1),
+        Math.max(0, (gap - 10) * 0.93),
+      );
+      c.speed += THREE.MathUtils.clamp(target - c.speed, -5.7 * dt, 2.2 * dt);
+      const shift = THREE.MathUtils.clamp(
+        sidestep - c.offset,
+        -0.31 * c.speed * dt,
+        0.31 * c.speed * dt,
+      );
+      c.offset += shift;
+      c.lean = THREE.MathUtils.damp(
+        c.lean,
+        Math.atan2(shift, 0.001 + c.speed * dt),
+        6,
+        dt,
+      );
+      const dist = Math.min(c.speed * dt, Math.max(0, gap - 10));
+      c.distance = (c.distance + dist) % length;
+      c.travel += dist;
+      pose(c);
     }
   }
-  return { length, cars, advance };
+  return { length, cars, advance, cruise };
 }
 
-export function units(scene: THREE.Scene) {
+// Distribute 50 parked vehicles per district row. Sparse yards leave a
+// run of empty bays. Terrain uses the same pitch for the painted striping.
+function parkingCount(col: number, row: number) {
+  return [7, 11, 8, 12, 12][(col + row * 2) % 5];
+}
+export const parkingBays = (col: number, row: number) =>
+  Math.max(10, parkingCount(col, row));
+
+export function units(scene: THREE.Scene, buildings: Footprint[] = []) {
   const items: Unit[] = [];
   let seed = 217036,
     alert = false;
@@ -501,7 +747,21 @@ export function units(scene: THREE.Scene) {
   const contact = softShadow();
   const [chassis, gun, power] = tankModel();
   const [cargo, hood] = truckModel();
-  const [torso, leg] = infantryModel();
+  const [torso, thigh, shin, foot, arm] = infantryModel();
+  const [carrier, deck] = apcModel();
+  const carriers = [
+    batch(carrier, armor, 12, "Personnel carriers"),
+    batch(deck, engine, 12, "Carrier engines"),
+  ];
+  const wheels = batch(wheelModel(), wheelPaint, 312 * 12, "Running gear");
+  const links = batch(
+    new THREE.BoxGeometry(0.78, 0.072, 0.296),
+    new THREE.MeshLambertMaterial({ color: 0x393631 }),
+    200 * 2 * 42,
+    "Track links",
+  );
+  const wheelScale = new THREE.Vector3();
+  const trails = wake(scene);
   const tanks = [
     batch(chassis, armor, 200, "Armor"),
     batch(power, engine, 200, "Engine decks"),
@@ -514,18 +774,23 @@ export function units(scene: THREE.Scene) {
   const shadowPlane = new THREE.PlaneGeometry(5.96, 10.42).rotateX(
     -Math.PI / 2,
   );
-  const vehicleShade = batch(shadowPlane, contact, 300, "Vehicle shadows");
+  const vehicleShade = batch(shadowPlane, contact, 312, "Vehicle shadows");
   const footPlane = new THREE.PlaneGeometry(0.96, 2.44).rotateX(-Math.PI / 2);
-  const wrecks = batch(wreckModel(), burnt, 300, "Wrecks");
-  wrecks.count = 0;
+  const wrecks = batch(wreckModel(), burnt, 212, "Wrecks");
+  const hulks = batch(wreckModel(true), burnt, 100, "Truck hulks");
+  hulks.count = wrecks.count = 0;
+  let clock = 0;
   const fleet: Vehicle[] = [];
   const footMeshes = [
     batch(torso, soldier, 2000, "Patrol"),
-    batch(leg, boots, 4000, "Gait"),
+    batch(thigh, boots, 4000, "Gait"),
     batch(footPlane, contact, 2000, "Patrol shadows"),
+    batch(shin, boots, 4000, "Calves"),
+    batch(foot, boots, 4000, "Boots"),
+    batch(arm, soldier, 4000, "Arms"),
   ];
   const reduced = silhouettes();
-  const full = [chassis, gun, cargo, torso, leg];
+  const full = [chassis, gun, cargo, torso, thigh];
   const scalable = [
     tanks[0],
     tanks[2],
@@ -534,13 +799,13 @@ export function units(scene: THREE.Scene) {
     footMeshes[1],
   ];
   function vehicle(
-    kind: "tank" | "truck",
+    kind: "tank" | "truck" | "apc",
     x: number,
     z: number,
     yaw: number,
     moving: boolean,
   ) {
-    const meshes = kind === "tank" ? tanks : trucks;
+    const meshes = kind === "tank" ? tanks : kind === "apc" ? carriers : trucks;
 
     const car: Vehicle = {
       x,
@@ -550,6 +815,14 @@ export function units(scene: THREE.Scene) {
       index: -1,
       dead: false,
       distance: 0,
+      speed: 0,
+      travel: 0,
+      phase: random() * 6.28,
+      death: 0,
+      wreckSlot: -1,
+      wake: random() * 0.2,
+      offset: 0,
+      lean: 0,
       tint: new THREE.Color(
         [0xe5e6bf, 0xfff9e3, 0xfffad6, 0xc0c7a6, 0xcccabb][
           Math.floor(random() * 5)
@@ -561,11 +834,17 @@ export function units(scene: THREE.Scene) {
         car.dead = true;
         if (car.index >= 0)
           for (const mesh of meshes) pose(mesh, car.index, hidden);
+        car.death = clock;
+        const batch = kind === "truck" ? hulks : wrecks;
+        car.wreckSlot = batch.count++;
         pose(
-          wrecks,
-          wrecks.count++,
+          batch,
+          car.wreckSlot,
           matrix.makeRotationY(car.yaw).setPosition(car.x, 0, car.z),
         );
+        const heat = batch.geometry.getAttribute("residual");
+        heat.setX(car.wreckSlot, 1);
+        heat.needsUpdate = true;
       },
     };
     fleet.push(car);
@@ -573,26 +852,89 @@ export function units(scene: THREE.Scene) {
     return car;
   }
 
-  function displayVehicle(car: Vehicle) {
+  const axles = {
+    tank: [-2.66, -1.6, -0.54, 0.52, 1.58, 2.64],
+    truck: [-3.02, -1.55, 2.76],
+    apc: [-2.54, -1.13, 1.02, 2.41],
+  };
+  function drive(car: Vehicle) {
+    // Move tread shoes continuously along a closed loop. Wheel angles are
+    // accumulated from actual travel, including coasting and stops.
+    const tracked = car.kind === "tank",
+      radius = tracked ? 0.4 : 0.56;
+    const axle = tracked ? 1.66 : car.kind === "apc" ? 1.38 : 1.16;
+    wheelScale.set(radius, radius, radius);
+    matrix.makeRotationY(car.yaw).setPosition(car.x, 0, car.z);
+    const offsets = axles[car.kind];
+    for (let s = -1; s <= 1; s += 2) {
+      for (const z of offsets) {
+        bone
+          .makeRotationX(car.travel / radius)
+          .scale(wheelScale)
+          .setPosition(s * axle, tracked ? 0.46 : 0.57, z);
+        pose(wheels, wheels.count++, bone.premultiply(matrix));
+      }
+      if (!tracked) continue;
+      const r = 0.422,
+        length = 5.56,
+        half = length + Math.PI * r;
+      for (let n = 0; n < 42; n++) {
+        const t = (car.travel + (n * half) / 21) % (half * 2);
+        const sign = t < half ? 1 : -1,
+          d = t % half;
+        const a = Math.max(0, d - length) / r;
+        const y = 0.468 + sign * r * Math.cos(a);
+        const z = sign * (Math.min(length, d) - length / 2 + Math.sin(a) * r);
+        bone.makeRotationX(a).setPosition(s * 1.43, y, z);
+        pose(links, links.count++, bone.premultiply(matrix));
+      }
+    }
+  }
+  const pitch = new THREE.Matrix4();
+  function displayVehicle(car: Vehicle, wide: boolean, dt: number) {
     const { x, z, yaw } = car;
     matrix.makeRotationY(yaw).setPosition(x + 0.68, 0.035, z + 0.43);
     pose(vehicleShade, vehicleShade.count++, matrix);
     if (car.dead) return;
-    const meshes = car.kind === "tank" ? tanks : trucks;
+    const meshes =
+      car.kind === "tank" ? tanks : car.kind === "apc" ? carriers : trucks;
     const index = (car.index = meshes[0].count);
     for (const mesh of meshes) {
       mesh.setColorAt(index, car.tint);
       mesh.count++;
     }
-    matrix.makeRotationY(yaw).setPosition(x, 0, z);
+    const phase = car.phase + car.travel * 1.14;
+    const travel = Math.min(1, car.speed * 0.21);
+    pitch.makeRotationX(Math.sin(phase) * 0.011 * travel);
+    matrix
+      .makeRotationY(yaw)
+      .multiply(pitch)
+      .setPosition(x, Math.sin(phase * 1.73) * 0.041 * travel, z);
     pose(meshes[0], index, matrix);
     pose(meshes[1], index, matrix);
     if (car.kind === "tank")
       pose(
         meshes[2],
         index,
-        matrix.makeRotationY(yaw + car.turretYaw).setPosition(x, 0, z),
+        matrix.multiply(bone.makeRotationY(car.turretYaw)),
       );
+    if (!wide || car.kind === "apc") drive(car);
+    if (car.speed < 1) return;
+    car.wake -= dt;
+    if (car.wake <= 0) {
+      car.wake = wide ? 0.32 : 0.17;
+      const s = Math.sin(yaw),
+        c = Math.cos(yaw);
+      trails.emit(x - 3.55 * s, 0.34, z - 3.55 * c, 1.22 + travel * 1.32);
+      const truck = car.kind === "truck",
+        rear = truck ? -0.96 : 3.47;
+      trails.emit(
+        x + 1.12 * c - rear * s,
+        truck ? 3.5 : 1.49,
+        z - 1.12 * s - rear * c,
+        -1.12,
+      );
+    }
   }
 
   const roads = [
@@ -601,9 +943,19 @@ export function units(scene: THREE.Scene) {
     circuit(106, 3.55, 3.55, 3.8),
   ];
   for (const [lane, road] of roads.entries()) {
-    const count = [55, 30, 15][lane];
+    const count = [61, 34, 17][lane];
+    const escortEvery = [10, 8, 8][lane];
+    let regular = 0;
     for (let i = 0; i < count; i++) {
-      const car = vehicle((i + lane) % 5 < 3 ? "tank" : "truck", 0, 0, 0, true);
+      const escort = (i + 1) % escortEvery === 0;
+      const car = vehicle(
+        escort ? "apc" : (regular++ + lane) % 5 < 3 ? "tank" : "truck",
+        0,
+        0,
+        0,
+        true,
+      );
+      car.speed = road.cruise;
       car.distance = ((i + 0.28 + random() * 0.38) * road.length) / count;
       road.cars.push(car);
     }
@@ -618,32 +970,58 @@ export function units(scene: THREE.Scene) {
       const alternate = (col + row * 2) % 3 === 1;
       const centerZ = cz + (alternate ? 13.5 : 28.5);
       const yaw = alternate ? 0 : Math.PI;
-      const truckSlot = Math.floor(random() * 10);
-      for (let bay = 0; bay < 10; bay++) {
-        const truck = (bay + truckSlot) % 10 < 3;
+      const count = parkingCount(col, row);
+      const bays = parkingBays(col, row);
+      const pitch = 70 / bays;
+      const split = 2 + Math.floor(random() * (count - 4));
+      const stagger = (col * 5 + row) % 3 === 1;
+      const angle = (random() - 0.5) * (bays > 10 ? 0.36 : 0.68);
+      const truckSlot = Math.floor(random() * count);
+      for (let j = 0; j < count; j++) {
+        const truck = (j + truckSlot) % count < 3;
+        const bay = j < split ? j : j + bays - count;
+        const bank = j < split ? 1 : -1;
         vehicle(
           truck ? "truck" : "tank",
-          cx - 31.5 + bay * 7 + (random() - 0.5) * 0.51,
-          cz + (alternate ? 29 : 13) + (random() - 0.5) * 0.76,
-          yaw + (random() - 0.5) * 0.12 + (random() < 0.16 ? Math.PI : 0),
+          cx -
+            35 +
+            pitch * (bay + 0.5) +
+            (random() - 0.5) * (bays > 10 ? 0.48 : 1.04),
+          cz +
+            (alternate ? 29 : 13) +
+            (stagger ? bank * 1.52 : 0) +
+            (random() - 0.5) * 1.73,
+          yaw +
+            angle * bank +
+            (random() - 0.5) * (bays > 10 ? 0.13 : 0.24) +
+            (random() < 0.23 ? Math.PI : 0),
           false,
         );
       }
-      for (let squad = 0; squad < 4; squad++) {
+      // Twenty patrols per row, dispersed between crowded staging yards and
+      // smaller groups. Alternate loose clusters, ranks and chevrons.
+      const squads = [4, 5, 3, 3, 5][(col * 3 + row) % 5];
+      const width = 72 / squads;
+      for (let squad = 0; squad < squads; squad++) {
         const group = patrol(random() * Math.PI * 2, 0.23 + random() * 0.18);
         groups.push(group);
-        const loose = random() < 0.55;
+        const style = Math.floor(random() * 4);
+        const skew = (random() - 0.5) * 0.49;
+        const lanes =
+          style === 0 ? 5 : 5 + Math.floor(random() * (squads > 4 ? 2 : 4));
+        const slotX =
+          cx + (squad - (squads - 1) * 0.5) * width + (random() - 0.5) * 2;
+        const slotZ = centerZ + (random() - 0.5) * 2.65;
+        const spacing = Math.min((width - 2) / lanes, 1.52 + random() * 0.77);
         for (let slot = 0; slot < 25; slot++) {
-          const jitter = loose ? 2.45 : 0.52;
-          const x =
-            cx +
-            (squad - 1.5) * 18.7 +
-            ((slot % 5) - 2) * 2.09 +
-            jitter * (random() - 0.5);
-          const z =
-            centerZ +
-            (Math.floor(slot / 5) - 2) * 1.95 +
-            jitter * (random() - 0.5);
+          const jitter = style === 0 ? 0.37 : style === 1 ? 0.86 : 1.76;
+          const u = ((slot % lanes) - (lanes - 1) * 0.5) * spacing;
+          const bend = style === 1 ? (Math.abs(u) - 2.5) * 0.56 : 0;
+          const v =
+            (Math.floor(slot / lanes) - Math.floor(24 / lanes) * 0.5) *
+            (style === 0 ? 1.64 : 2.08);
+          const x = slotX + u + v * skew + jitter * (random() - 0.5);
+          const z = slotZ + v - u * skew + bend + jitter * (random() - 0.5);
           const person: Foot = {
             kind: "troop",
             x,
@@ -658,17 +1036,30 @@ export function units(scene: THREE.Scene) {
             destinationX: x,
             destinationZ: z,
             wait: random() * 2,
-            step: random() * Math.PI * 2,
+            step: random(),
+            phase: random() * 6.28,
+            speed: 0,
+            vx: 0,
+            vz: 0,
+            turn: 0,
+            idle: 0,
+            decision: random() * 8,
+            delay: 0,
+            flee: 0,
+            escapeX: 0,
+            escapeZ: 0,
             pace: 3.3 + random() * 1.97,
-            yaw: 0,
+            yaw: random() * Math.PI * 2,
             destroy() {
               if (person.dead) return;
               person.dead = true;
               const index = person.index;
               if (index < 0) return;
               pose(footMeshes[0], index, hidden);
-              pose(footMeshes[1], index * 2, hidden);
-              pose(footMeshes[1], index * 2 + 1, hidden);
+              for (const i of [1, 3, 4, 5]) {
+                pose(footMeshes[i], index * 2, hidden);
+                pose(footMeshes[i], index * 2 + 1, hidden);
+              }
               pose(footMeshes[2], index, hidden);
             },
           };
@@ -677,26 +1068,81 @@ export function units(scene: THREE.Scene) {
         }
       }
     }
-  function drawPerson(p: Foot, swing: number) {
-    const { x, z, yaw } = p;
+  const walkers = crowd(infantry, fleet, buildings, groups, random);
+  const pelvis = new THREE.Matrix4(),
+    rotation = new THREE.Euler();
+  function drawPerson(p: Foot, wide: boolean) {
+    const { x, z, yaw, speed, step } = p;
     const index = (p.index = footMeshes[0].count++);
     footMeshes[1].count += 2;
     footMeshes[2].count++;
-    const lift = 0.039 * Math.abs(swing);
-    matrix.makeRotationY(yaw).setPosition(x, lift, z);
+    const active = Math.min(1, speed * 2);
+    const run = THREE.MathUtils.smoothstep(speed, 1.4, 4.7);
+    const swing = Math.cos(step * 2 * Math.PI) * active;
+    const breathing = Math.sin(clock * 2.35 + p.phase) * (1 - active);
+    const hip =
+      0.89 -
+      0.043 * run +
+      0.01 * breathing +
+      (0.038 + 0.029 * run) * active * (0.45 - swing * swing);
+    const lean = -0.036 * p.turn * active;
+    const pitch = 0.047 * active + 0.19 * run + 0.023 * breathing;
+    pelvis.makeRotationY(yaw).setPosition(x, hip, z);
+    // Rotate around the pelvis, keeping the leg roots planted through turns.
+    rotation.set(pitch, 0.091 * swing + 0.064 * breathing, lean, "YXZ");
+    matrix.makeRotationFromEuler(rotation).premultiply(pelvis);
+    matrix.multiply(bone.makeTranslation(0, -0.89, 0));
     pose(footMeshes[0], index, matrix);
+
+    const contact = 0.57 - 0.255 * run;
+    const reach = active * stride(speed) * contact * 0.5;
     for (let i = 0; i < 2; i++) {
-      const sign = i === 0 ? -1 : 1;
-      bone.makeRotationX(sign * swing).setPosition(0.136 * sign, 0.89, 0);
-      bone.premultiply(matrix);
-      pose(footMeshes[1], index * 2 + i, bone);
+      const sign = i === 0 ? -1 : 1,
+        slot = index * 2 + i;
+      const side = sign * 0.113;
+      if (wide) {
+        bone
+          .makeRotationX(sign * swing * (0.42 + 0.21 * run))
+          .setPosition(side, 0, 0);
+        pose(footMeshes[1], slot, bone.premultiply(pelvis));
+        continue;
+      }
+      // During contact, the foot travels backward exactly as far as the
+      // pelvis advances. During recovery the toe arcs up and the knee folds.
+      const phase = (step + 0.5 * i) % 1;
+      const flight = Math.max(0, (phase - contact) / (1 - contact));
+      const delta =
+        phase < contact
+          ? 1 - (2 * phase) / contact
+          : -Math.cos(flight * Math.PI);
+      const forward = reach * delta;
+      const lift = Math.sin(flight * Math.PI) * (0.142 + run * 0.26) * active;
+      const height = hip - 0.105 - lift;
+      const span = Math.sqrt(height * height + forward * forward);
+      const bend = Math.acos(Math.min(1, span / 0.92));
+      const angle = Math.atan2(-forward, height);
+      const upper = angle - bend;
+      bone.makeRotationX(upper).setPosition(side, 0, 0);
+      pose(footMeshes[1], slot, bone.premultiply(pelvis));
+      bone
+        .makeRotationX(angle + bend)
+        .setPosition(side, -0.46 * Math.cos(upper), -0.46 * Math.sin(upper));
+      pose(footMeshes[3], slot, bone.premultiply(pelvis));
+      bone
+        .makeRotationX(lift * (1 - flight))
+        .setPosition(side, -height, forward);
+      pose(footMeshes[4], slot, bone.premultiply(pelvis));
+      bone
+        .makeRotationX(active * delta * (0.49 + 0.27 * run) - 0.11)
+        .setPosition(sign * 0.282, 1.438, 0);
+      pose(footMeshes[5], slot, bone.premultiply(matrix));
     }
     matrix.makeRotationY(1.03).setPosition(x + 0.51, 0.035, z + 0.31);
     pose(footMeshes[2], index, matrix);
   }
 
-  const vehicles = [...tanks, ...trucks];
-  const dynamic = [...vehicles, vehicleShade, ...footMeshes];
+  const vehicles = [...tanks, ...trucks, ...carriers];
+  const dynamic = [...vehicles, vehicleShade, ...footMeshes, wheels, links];
   // Simulate everyone, but only submit visible instances. Rendering slots
   // are temporary and do not determine object identity or mission state.
   function update(
@@ -706,7 +1152,13 @@ export function units(scene: THREE.Scene) {
     quality = 2,
   ) {
     dirty.clear();
-    const wide = camera && camera.fov > [12, 22, 36, 46][quality];
+    // A wide-angle follow shot can still approach ground objects very closely.
+    const wide =
+      !!camera &&
+      camera.fov * Math.min(1, camera.position.y / 150) >
+        [6, 9, 15, 20, 23][quality];
+    clock = time;
+    trails.advance(time);
     const models = wide ? reduced : full;
     for (let i = 0; i < models.length; i++) scalable[i].geometry = models[i];
     if (camera) {
@@ -719,58 +1171,41 @@ export function units(scene: THREE.Scene) {
       );
     }
     for (const mesh of dynamic) mesh.count = 0;
-    for (const road of roads) road.advance(dt, alert);
+    const steps = Math.max(1, Math.ceil(dt / 0.1));
+    for (let i = 0; i < steps; i++) {
+      for (const road of roads) road.advance(dt / steps, alert);
+      walkers.step(dt / steps, time - ((steps - 1 - i) * dt) / steps, alert);
+    }
     for (const car of fleet) {
       car.index = -1;
-      if (!camera || visible(car.x, car.z, 8)) displayVehicle(car);
+      if (car.dead) {
+        const heat = (
+          car.kind === "truck" ? hulks : wrecks
+        ).geometry.getAttribute("residual");
+        const age = time - car.death;
+        if (heat.getX(car.wreckSlot) > 0) {
+          heat.setX(car.wreckSlot, age < 80 ? Math.exp(-age / 15) : 0);
+          heat.needsUpdate = true;
+        }
+      }
+      if (!camera || visible(car.x, car.z, 8)) displayVehicle(car, wide, dt);
     }
+    trails.upload();
     for (const mesh of vehicles)
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    for (const g of groups) {
-      const a = g.phase + g.speed * time;
-      const s = Math.sin(a),
-        c = Math.cos(a);
-      g.x = 3.85 * c;
-      g.z = 2.37 * s;
-      g.yaw = Math.atan2(-3.85 * s, 2.37 * c);
-      g.stride = Math.hypot(3.85 * s, 2.37 * c) * g.speed;
-    }
 
     for (const p of infantry) {
       if (p.dead) continue;
-      let speed = 0;
-      if (!alert || p.wait > 0) {
-        const g = p.group;
-        p.x = p.startX + g.x;
-        p.z = p.startZ + g.z;
-        p.yaw = g.yaw;
-        speed = g.stride;
-        if (alert) {
-          p.wait -= dt;
-          if (p.wait <= 0) {
-            p.destinationX = p.x;
-            p.destinationZ = p.z;
-          }
-        }
-      } else {
-        const dx = p.destinationX - p.x,
-          dz = p.destinationZ - p.z;
-        const distance = Math.hypot(dx, dz);
-        if (distance < 0.33) {
-          p.destinationX = p.boundsX + (random() - 0.5) * 74;
-          p.destinationZ = p.boundsZ + (random() - 0.5) * 14;
-        } else {
-          const advance = Math.min(1, (dt * p.pace) / distance);
-          p.x += dx * advance;
-          p.z += dz * advance;
-          p.yaw = Math.atan2(dx, dz);
-          speed = p.pace;
-        }
-      }
-      p.step += Math.min(14, speed * 5.7) * dt;
       p.index = -1;
-      if (!camera || visible(p.x, p.z, 2.4))
-        drawPerson(p, Math.sin(p.step) * Math.min(0.64, speed * 0.32));
+      if (!camera || visible(p.x, p.z, 2.4)) drawPerson(p, wide);
+    }
+    if (!wide)
+      for (let k = 3; k <= 5; k++) footMeshes[k].count = footMeshes[1].count;
+    // Only upload visible slots of dynamic batches. The large tread and
+    // articulated limb buffers need just a small prefix in a close shot.
+    for (const mesh of dirty) {
+      mesh.instanceMatrix.clearUpdateRanges();
+      mesh.instanceMatrix.addUpdateRange(0, 16 * mesh.count);
     }
     dirty.clear();
   }
@@ -778,6 +1213,7 @@ export function units(scene: THREE.Scene) {
   return {
     items,
     update,
+    react: walkers.react,
     alarm() {
       alert = true;
     },

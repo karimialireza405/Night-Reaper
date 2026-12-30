@@ -1,74 +1,45 @@
-import { chromium } from "playwright-core";
-import { readFile, mkdir } from "node:fs/promises";
-import { strict as assert } from "node:assert";
-const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
-  args: [
-    "--no-sandbox",
-    "--enable-unsafe-swiftshader",
-    "--use-angle=swiftshader",
-  ],
-});
-try {
-  const page = await browser.newPage({
-    viewport: { width: 1366, height: 768 },
-  });
-  const errors = [];
-  page.on("pageerror", (err) => {
-    errors.push(err);
-    console.error(err);
-  });
-  page.on("console", (e) => {
-    if (e.type() === "error") {
-      errors.push(e.text());
-      console.error(e.text());
-    }
-  });
-  await mkdir("test-results", { recursive: true });
-  const shot = async (n) => {
-    await page.screenshot({
-      path: "test-results/" + n + ".png",
-      timeout: 45000,
-    });
-    console.log(n);
-  };
-  await page.setContent(await readFile("dist/index.html", "utf8"));
-  await page.waitForSelector("#load", { state: "hidden", timeout: 45000 });
-  await page.evaluate(() => document.fonts.ready);
-  await shot("thermal");
-  await page.keyboard.press("c");
-  await page.waitForSelector("body.classic #tactical");
-  await shot("classic-hd");
-  await page.keyboard.press("c");
-  await page.keyboard.press("3");
-  await page.mouse.click(683, 384);
-  await page.waitForFunction(
-    () => document.querySelector("#guns .active em")?.textContent === "011",
-  );
-  await page.waitForFunction(
-    () => document.querySelector("#clock").textContent !== "04:00",
-  );
+import { play } from "./harness.mjs";
+import assert from "node:assert/strict";
+await play({ width: 960, height: 540 }, async ({ page, step, shot }) => {
+  const press = (key) => page.keyboard.press(key);
+  const label = (selector) => page.locator(selector).textContent();
+  assert(await page.locator("body.classic #tactical").isVisible());
+  await shot("whot");
+  for (const [name, file] of [
+    ["BHOT", "bhot"],
+    ["NVG", "nvg"],
+    ["EO DAY", "day"],
+  ]) {
+    await press("v");
+    await step();
+    assert.equal(await label("#vision span"), name);
+    await shot(file);
+  }
+  await press("3");
+  await page.mouse.click(549, 200);
+  await step();
+  assert.equal(await label("#guns .active em"), "011");
+  assert.equal(Number(await label("#points")), 0);
+  await step(6);
+  console.log("score", await label("#points"), await label("#sites"));
   await shot("impact");
-  assert(Number(await page.locator("#points").textContent()) > 0);
-  await page.keyboard.press("v");
-  await page.waitForFunction(
-    () => document.querySelector("#vision span").textContent === "BHOT",
-  );
-  await page.keyboard.press("v");
-  await page.waitForFunction(
-    () => document.querySelector("#vision span").textContent === "DAY",
-  );
-  await shot("day");
-  await page.keyboard.press("Escape");
-  await page.waitForSelector("#dialog");
+  assert(Number(await label("#points")) > 0);
+  await press("c");
+  await step(5);
+  assert.equal(await label("#clock"), "03:59");
+  await shot("modern");
+  await press("r");
+  await step();
+  assert.match(await label("#guns .active em"), /s$/);
+  await press("Escape");
+  assert(await page.locator("#dialog").isVisible());
   await shot("pause");
-  await page.selectOption("#quality", { label: "Low" });
+  await page.selectOption("#quality", { label: "Medium" });
   await page.click("#resume");
   await page.setViewportSize({ width: 390, height: 844 });
+  await step();
   await shot("portrait");
   await page.setViewportSize({ width: 844, height: 390 });
+  await step();
   await shot("landscape");
-  assert.deepEqual(errors, []);
-} finally {
-  await browser.close();
-}
+});

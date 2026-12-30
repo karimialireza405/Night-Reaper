@@ -4,7 +4,8 @@ import { buildings } from "./buildings";
 import { terrain } from "./terrain";
 import { palms } from "./palms";
 import { units } from "./units";
-import { Mission, weapons } from "./mission";
+import { Flight, type Shot } from "./flight";
+import { Mission, weapons, type Target } from "./mission";
 import { Sensor } from "./sensor";
 import { Sound } from "./audio";
 import { Effects } from "./fx";
@@ -15,11 +16,12 @@ function boot() {
   const world = el("world") as HTMLCanvasElement;
   const sensor = new Sensor(world);
   const { scene, camera, renderer } = sensor;
-  terrain(scene);
+  const weather = terrain(scene);
   palms(scene);
   const base = buildings(scene),
-    army = units(scene);
+    army = units(scene, base);
   const game = new Mission([...base, ...army.items]);
+  const flight = new Flight(scene);
   const fx = new Effects(scene),
     audio = new Sound(),
     hud = new Hud();
@@ -32,7 +34,7 @@ function boot() {
     hud.classic = classic;
     sensor.uni.classic.value = classic;
   }
-  setDisplay(new URLSearchParams(location.search).get("hud") === "classic");
+  setDisplay(new URLSearchParams(location.search).get("hud") !== "modern");
   display.onchange = () => setDisplay(display.selectedIndex === 1);
   el("classic").onclick = () => setDisplay(true);
   el("tactical").onclick = () => document.body.classList.toggle("show-map");
@@ -41,7 +43,7 @@ function boot() {
   let saved = coarse ? 1 : 2;
   try {
     const q = Number(localStorage.getItem("nr-quality") ?? saved);
-    if ([0, 1, 2, 3].includes(q)) saved = q;
+    if ([0, 1, 2, 3, 4].includes(q)) saved = q;
   } catch {}
   quality.selectedIndex = saved;
   function resize() {
@@ -65,17 +67,41 @@ function boot() {
     holding = false,
     single = false,
     time = 0;
-  let zoom = 2,
+  let zoom = 3.2,
     desired = zoom,
-    angle = 0.51;
-  const focus = new T.Vector3(0, 0, -18);
-  const shots: {
-    x: number;
-    y: number;
-    z: number;
-    gun: number;
-    arrival: number;
-  }[] = [];
+    angle = 0.63;
+  const focus = new T.Vector3(0, 0, -34);
+  const follow = el("follow") as HTMLInputElement;
+  const stats = el("stats"),
+    diagnostic = el("diagnostic") as HTMLInputElement;
+  const volume = el("volume") as HTMLInputElement;
+  const adaptive = el("adaptive") as HTMLInputElement;
+  let chasing = false;
+  el("tracking").onclick = () => follow.click();
+  follow.onchange = () => (flight.following = follow.checked);
+  diagnostic.onchange = () => (stats.hidden = !diagnostic.checked);
+  adaptive.onchange = () => sensor.resize();
+  volume.oninput = () => audio.setVolume(Number(volume.value) / 100);
+  const trail = fx.trail.bind(fx),
+    dust = fx.dust.bind(fx);
+  function impact(s: Shot) {
+    const { x, y, z } = s.end;
+    const result = game.impact(x, z, s.gun);
+    if (result.hits) hud.hit(result.points, time);
+    for (const { obj } of result.breached) fx.ignite(obj.x, obj.z, 3.8, 9);
+    fx.impact(x, z, s.gun, result.destroyed, y);
+    army.react(x, z, [14, 25, 48, 42, 66][s.gun]);
+    audio.hit(
+      s.gun,
+      result.destroyed.some((t) => t.obj.w),
+    );
+  }
+  function reload() {
+    const g = game.guns[game.selected];
+    if (!g.reloading && g.ammo < weapons[game.selected].capacity)
+      audio.reload(false);
+    game.reload();
+  }
   const keys = new Set<string>();
   let drag: {
     id: number;
@@ -127,13 +153,13 @@ function boot() {
   });
   let zoomAnchor: T.Vector2 | undefined;
   function changeZoom(amount: number, anchor?: T.Vector2) {
-    desired = clamp(desired * Math.exp(amount), 1, 12);
+    desired = clamp(desired * Math.exp(amount), 1, 30);
     zoomAnchor = anchor;
   }
   el("plus").onclick = () => changeZoom(0.34);
   el("minus").onclick = () => changeZoom(-0.34);
   function cycle() {
-    sensor.setMode((sensor.mode + 1) % 3);
+    sensor.setMode((sensor.mode + 1) % 4);
   }
   el("vision").onclick = cycle;
   function sound() {
@@ -154,7 +180,7 @@ function boot() {
   if (!document.fullscreenEnabled) el("expand").hidden = true;
   el("expand").onclick = fullscreen;
   function select(i: number) {
-    if (game.selected === i) game.reload();
+    if (game.selected === i) reload();
     game.selected = i;
     audio.tone(760, 470, 0.08, 0.105);
   }
@@ -193,7 +219,7 @@ function boot() {
       );
   };
   world.onpointerdown = (e) => {
-    if (paused) return;
+    if (paused || chasing) return;
     audio.start();
     world.setPointerCapture(e.pointerId);
     if (e.pointerType === "touch" || e.button !== 0) {
@@ -272,10 +298,12 @@ function boot() {
       audio.start();
       single = true;
     }
-    if (e.code === "KeyR") game.reload();
+    if (e.code === "KeyR") reload();
     if (e.code === "KeyM") sound();
     if (e.code === "KeyF") fullscreen();
     if (e.code === "KeyV") cycle();
+    if (e.code === "KeyG") follow.click();
+    if (e.code === "KeyI") diagnostic.click();
     if (e.code === "KeyC") setDisplay(!hud.classic);
     if (e.code === "Tab" && hud.classic) {
       e.preventDefault();
@@ -283,7 +311,7 @@ function boot() {
     }
     if (e.code === "Equal") changeZoom(0.24);
     if (e.code === "Minus") changeZoom(-0.24);
-    if (/^Digit[123]$/.test(e.code)) select(Number(e.code.slice(-1)) - 1);
+    if (/^Digit[12345]$/.test(e.code)) select(Number(e.code.slice(-1)) - 1);
   };
   window.onkeyup = (e) => keys.delete(e.code);
 
@@ -300,34 +328,37 @@ function boot() {
     );
     if (!ray.ray.intersectPlane(flat, spot) || !game.fire()) return;
     if (first) army.alarm();
+    let lock: Target | undefined;
     // Resolve the closest intact roof or hull in front of the ground plane.
-    for (const { obj: o, hp, size } of game.targets) {
+    for (const target of game.targets) {
+      const { obj: o, hp, size } = target;
       if (!hp || o.kind === "troop") continue;
       const rx = o.w ? o.w / 2 : size * 0.79,
         rz = o.d ? o.d / 2 : size * 0.79;
       box.min.set(o.x - rx, 0, o.z - rz);
       box.max.set(o.x + rx, o.h ?? 2.8, o.z + rz);
-      if (ray.ray.intersectBox(box, point) && point.y > spot.y)
+      if (ray.ray.intersectBox(box, point) && point.y > spot.y) {
         spot.copy(point);
+        lock = target;
+      }
     }
     audio.shot(game.selected);
-    shots.push({
-      x: spot.x,
-      y: spot.y,
-      z: spot.z,
-      gun: game.selected,
-      arrival: time + weapons[game.selected].flight,
-    });
+    if (game.guns[game.selected].reloading) audio.reload(false);
+    flight.launch(game.selected, camera, spot, lock);
+    fx.kick = Math.max(fx.kick, [0.075, 0.19, 0.48, 0.22, 0.38][game.selected]);
   }
   function frame(dt: number) {
     time += dt;
+    for (const g of game.guns)
+      if (g.reloading > 0 && g.reloading <= dt) audio.reload(true);
     game.step(dt);
+    weather(time, sensor.mode < 2);
     zoom = T.MathUtils.damp(zoom, desired, 12, dt);
     if (Math.abs(zoom - desired) < 0.001) {
       zoom = desired;
       zoomAnchor = undefined;
     }
-    angle += dt * 0.012;
+    angle = (angle + dt * 0.011) % (Math.PI * 2);
     const key = (a: string, b: string) => Number(keys.has(a) || keys.has(b));
     const dx = key("KeyD", "ArrowRight") - key("KeyA", "ArrowLeft");
     const dy = key("KeyS", "ArrowDown") - key("KeyW", "ArrowUp");
@@ -335,16 +366,22 @@ function boot() {
     pan(dx * speed, dy * speed);
     camera.position.set(
       focus.x + 268 * Math.sin(angle),
-      185,
+      151 + Math.sin(time * 0.084) * 1.24,
       focus.z + 268 * Math.cos(angle),
     );
     camera.lookAt(
-      focus.x + fx.kick * Math.sin(time * 194),
-      fx.kick * Math.cos(time * 113),
+      focus.x +
+        (fx.kick * Math.sin(time * 146) +
+          0.17 * Math.sin(time * 0.71) +
+          0.011 * Math.sin(time * 51)) /
+          Math.sqrt(zoom),
+      (fx.kick * Math.cos(time * 113) + 0.09 * Math.cos(time * 0.55)) /
+        Math.sqrt(zoom),
       focus.z,
     );
     camera.updateMatrixWorld();
     // Anchor wheel zoom to the terrain under the mouse, even in an oblique view.
+    if (chasing) zoomAnchor = undefined;
     if (zoomAnchor) {
       ray.setFromCamera(zoomAnchor, camera);
       ray.ray.intersectPlane(flat, point);
@@ -360,39 +397,87 @@ function boot() {
       camera.position.add(focus.clone().sub(before));
       camera.updateMatrixWorld();
     }
-    army.update(dt, time, camera, quality.selectedIndex);
-    if (single || holding || keys.has("Space")) shoot();
+    flight.step(dt, trail, impact);
+    if (!chasing && (single || holding || keys.has("Space"))) shoot();
     single = false;
-    for (let i = shots.length - 1; i >= 0; i--) {
-      const s = shots[i];
-      if (time < s.arrival) continue;
-      shots.splice(i, 1);
-      const impact = game.impact(s.x, s.z, s.gun);
-      if (impact.hits) hud.hit(impact.points, time);
-      if (impact.destroyed.some((t) => t.obj.w))
-        renderer.shadowMap.needsUpdate = true;
-      fx.impact(s.x, s.z, s.gun, impact.destroyed);
-      audio.hit(s.gun);
-    }
-    fx.update(dt, camera, sensor.mode !== 2);
-    sensor.draw(time, fx.flash);
+    chasing = flight.chase(camera);
+    for (const site of base)
+      if (site.update(dt, dust)) renderer.shadowMap.needsUpdate = true;
+    army.update(dt, time, camera, quality.selectedIndex);
+    fx.update(dt, camera, sensor.mode < 2, quality.selectedIndex);
+    audio.update(fx.stats.fires);
+    sensor.draw(time, fx.flash, flight.muzzle);
     hud.update(
       game,
       camera,
-      -T.MathUtils.radToDeg(angle),
+      chasing
+        ? T.MathUtils.radToDeg(
+            Math.atan2(
+              -camera.matrixWorld.elements[8],
+              camera.matrixWorld.elements[10],
+            ),
+          )
+        : -T.MathUtils.radToDeg(angle),
       zoom,
       sensor.mode,
-      aimX,
-      aimY,
+      chasing ? innerWidth / 2 : aimX,
+      chasing ? innerHeight / 2 : aimY,
       time,
     );
-    for (const shot of shots) hud.tracer(camera, shot, time);
+    el("tracking").hidden = !chasing;
+    document.body.classList.toggle("following", chasing);
     if (game.ended) togglePause(true);
   }
-  let last = 0;
+  // Development-only instrumentation for integration tests. Vite strips it
+  // from the distributable single file.
+  if (import.meta.env.DEV && new URLSearchParams(location.search).has("qa")) {
+    Object.assign(window, {
+      simulation: { game, army, base, sensor, fx, flight, focus },
+    });
+  }
+  let last = 0,
+    frames = 0,
+    elapsed = 0,
+    slow = 0;
   function loop(now: number) {
     const dt = Math.min(0.1, (now - last) / 1000);
-    if (!paused) frame(dt);
+    if (!paused) {
+      frame(dt);
+      if (last) {
+        elapsed += (now - last) / 1000;
+        frames++;
+        if (elapsed >= 1 && frames >= 3) {
+          const fps = frames / elapsed;
+          if (!stats.hidden)
+            stats.textContent = [
+              fps.toFixed(1) + " FPS",
+              renderer.domElement.width + "×" + renderer.domElement.height,
+              renderer.info.render.calls + " draws",
+              Math.round(renderer.info.render.triangles / 1000) + "k tris",
+              fx.stats.particles + " FX",
+              renderer.info.memory.textures + " textures",
+            ].join(" · ");
+          if (adaptive.checked) {
+            slow =
+              fps < 38
+                ? Math.max(1, slow + 1)
+                : fps > 56
+                  ? Math.min(-1, slow - 1)
+                  : 0;
+            if (slow >= 2 || slow <= -4) {
+              const scale = clamp(
+                sensor.scale + (slow > 0 ? -0.1 : 0.05),
+                0.66,
+                1,
+              );
+              if (scale !== sensor.scale) sensor.resize(sensor.quality, scale);
+              slow = 0;
+            }
+          }
+          elapsed = frames = 0;
+        }
+      }
+    }
     last = now;
     requestAnimationFrame(loop);
   }

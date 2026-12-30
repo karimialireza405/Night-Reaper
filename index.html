@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
     />
-    <title>Night Reaper • Dust Veil</title>
+    <title>Night Reaper — Inferno Update</title>
     <meta name="theme-color" content="#101416" />
     <link
       rel="icon"
@@ -86,6 +86,8 @@
       <b>2.0×</b><button id="minus" aria-label="Zoom out">−</button>
     </div>
     <button id="tactical" title="Toggle map [Tab]">MAP</button>
+    <output id="stats" hidden></output>
+    <button id="tracking" hidden>EXIT FOLLOW &nbsp; [G]</button>
     <div id="hit"></div>
     <button
       id="map"
@@ -131,9 +133,8 @@
         <div class="keys">
           <span>Aim / Fire</span><b>Mouse / Click</b> <span>Pan camera</span
           ><b>WASD / Right drag</b> <span>Zoom</span><b>Wheel / + −</b>
-          <span>Weapon / Reload</span><b>1 2 3 / R</b>
-          <span>Vision / Sound</span><b>V / M</b> <span>Pause / Fullscreen</span
-          ><b>Esc / F</b>
+          <span>Weapon / Reload</span><b>1–5 / R</b> <span>Vision / Sound</span
+          ><b>V / M</b> <span>Pause / Fullscreen</span><b>Esc / F</b>
         </div>
         <div class="touch-help" lang="fa" dir="rtl">
           برای حرکت، انگشتت را روی تصویر بکش. برای شلیک روی هدف بزن یا دکمهٔ FIRE
@@ -152,8 +153,17 @@
             <option>Medium</option>
             <option selected>High</option>
             <option>Ultra</option>
+            <option>Cinematic</option>
           </select></label
         >
+        <label
+          >ADAPTIVE RESOLUTION<input type="checkbox" id="adaptive" checked
+        /></label>
+        <label>FOLLOW MISSILES [G]<input type="checkbox" id="follow" /></label>
+        <label>STATISTICS [I]<input type="checkbox" id="diagnostic" /></label>
+        <label
+          >VOLUME<input type="range" min="0" max="100" value="46" id="volume"
+        /></label>
         <div class="actions">
           <button id="resume">RESUME</button
           ><button id="restart">RESTART</button>

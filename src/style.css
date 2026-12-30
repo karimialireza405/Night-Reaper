@@ -831,3 +831,260 @@ progress {
     display: none;
   }
 }
+#stats,
+#tracking {
+  position: fixed;
+  pointer-events: none;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 11px;
+  max-width: 76vw;
+  text-align: center;
+  padding: 5px 8px;
+  background: #051014a8;
+}
+#stats {
+  top: 56px;
+}
+#tracking {
+  top: 20%;
+  letter-spacing: 2px;
+}
+.gun.reloading i {
+  animation: pulse 0.6s infinite alternate;
+}
+@keyframes pulse {
+  to {
+    opacity: 0.25;
+  }
+}
+input {
+  accent-color: var(--accent);
+}
+#dialog label {
+  padding: 7px 0;
+}
+#dialog section {
+  padding: 20px 25px;
+}
+#dialog .actions {
+  position: sticky;
+  bottom: 0;
+  background: #0c1217;
+}
+.classic #glass {
+  opacity: 0.28;
+}
+.classic #guns {
+  width: min(243px, 56vw);
+  gap: 1px;
+}
+.classic .gun {
+  gap: 6px;
+  min-height: 26px;
+}
+.classic .gun .ammo {
+  width: 57%;
+}
+.classic .gun :is(b, small, em) {
+  font-size: 13px;
+  font-weight: 500;
+}
+.classic .gun i {
+  height: 8px;
+  width: 21% !important;
+}
+.classic .gun:not(.active) {
+  opacity: 0.74;
+}
+.classic .gun:not(.active):hover {
+  opacity: 1;
+}
+.classic #touch {
+  width: clamp(52px, 7vw, 68px);
+  font-size: 13px;
+}
+.classic .mission {
+  width: 172px;
+  top: 51px;
+}
+.classic .mission p {
+  font-size: 11px;
+  margin: 3px 0;
+}
+.classic #vision,
+.classic #tactical,
+.classic #zoom b,
+.classic time {
+  font-size: 14px;
+}
+.classic #vision {
+  letter-spacing: 1px;
+}
+.classic time {
+  top: 22px;
+}
+.classic #map {
+  z-index: 2;
+}
+body:not(.classic) .gun {
+  width: clamp(108px, 10.6vw, 158px);
+  padding: 7px 8px;
+}
+body:not(.classic) .gun b {
+  font-size: 19px;
+}
+body:not(.classic) .gun small {
+  font-size: 9px;
+}
+body:not(.classic) .gun em {
+  font-size: 11px;
+}
+@media (pointer: fine) {
+  .classic #touch {
+    display: none !important;
+  }
+}
+@media (max-width: 950px) {
+  body:not(.classic) .gun {
+    width: 12.3vw;
+    padding: 6px;
+  }
+  body:not(.classic) .gun small {
+    display: none;
+  }
+  body:not(.classic) #guns {
+    gap: 3px;
+  }
+  body:not(.classic) #vision kbd {
+    display: none;
+  }
+  #stats {
+    top: auto;
+    bottom: 6px;
+    font-size: 9px;
+  }
+}
+@media (max-width: 800px) {
+  body:not(.classic) #guns {
+    bottom: 10px;
+  }
+  body:not(.classic) .gun {
+    width: 18.9vw;
+  }
+  body:not(.classic) #map,
+  body:not(.classic) #vision {
+    bottom: 86px;
+  }
+  body:not(.classic) #touch {
+    bottom: 139px;
+  }
+  body:not(.classic) .gun kbd {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  body:not(.classic) .gun .ammo {
+    flex-direction: column;
+    gap: 2px;
+  }
+  body:not(.classic) .gun svg {
+    width: 36px;
+    margin: auto;
+  }
+  .classic #tactical {
+    left: 84px;
+  }
+  .classic .gun :is(b, small, em) {
+    font-size: 12px;
+  }
+  .classic .gun {
+    min-height: 32px;
+  }
+  .classic .gun .ammo {
+    width: 64%;
+  }
+  .classic .tools {
+    gap: 0;
+  }
+  .classic .mission {
+    width: 145px;
+  }
+  .classic #stats {
+    top: 16%;
+    bottom: auto;
+    width: 80%;
+  }
+}
+@media (max-height: 500px) {
+  .classic #guns {
+    bottom: 10px;
+  }
+  .classic .gun {
+    min-height: 27px;
+  }
+  #stats {
+    bottom: 1px;
+    width: 45%;
+  }
+}
+@media (min-width: 720px) {
+  .classic time {
+    left: auto;
+    right: calc(var(--edge) + 164px);
+    transform: none;
+  }
+  .classic .mission {
+    top: 48px;
+  }
+}
+@media (min-width: 720px) and (max-width: 950px) {
+  .classic time {
+    right: 148px;
+  }
+}
+@media (max-width: 719px) {
+  .classic #guns {
+    width: min(216px, 52vw);
+  }
+}
+@media (max-width: 510px) {
+  .classic #guns {
+    width: min(182px, 52vw);
+  }
+  .classic .gun i {
+    display: none;
+  }
+  .classic .gun .ammo {
+    width: 86%;
+  }
+}
+@media (max-width: 1230px) {
+  body:not(.classic) .gun:nth-child(n + 4) small {
+    display: none;
+  }
+}
+body:not(.classic) .gun span {
+  white-space: nowrap;
+}
+#tracking {
+  pointer-events: auto;
+  top: 17%;
+  border: 1px solid #fff9;
+  padding: 7px 12px;
+}
+.following #zoom,
+.following #touch {
+  display: none !important;
+}
+.classic #stats {
+  top: 63px;
+  bottom: auto;
+  width: 45%;
+}
+@media (max-width: 720px) {
+  .classic #stats {
+    top: 16%;
+    width: 80%;
+  }
+}
