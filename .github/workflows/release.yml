@@ -1,0 +1,43 @@
+name: Package a playable prerelease
+on:
+  push:
+    tags: ['v*.*.*']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: cp dist/index.html Night-Reaper.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: playable
+          path: Night-Reaper.html
+  release:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: playable
+      - name: Publish the tested standalone game
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" Night-Reaper.html --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --prerelease --title "Night Reaper $GITHUB_REF_NAME · Dust Veil" \
+            --notes 'Download Night-Reaper.html and open it in a WebGL 2 browser. Press C for Classic, V for vision modes, and ? for controls.
+
+          فایل Night-Reaper.html را دانلود کن و در مرورگر باز کن. برای نمای کلاسیک کلید C را بزن.'
