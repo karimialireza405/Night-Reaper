@@ -5,8 +5,8 @@ import type { Unit } from "./units.ts";
 export type Footprint = { x: number; z: number; w: number; d: number };
 type Block = { left: number; right: number; near: number; far: number };
 type Car = Unit & { yaw: number };
-export function patrol(phase: number, speed: number) {
-  return { phase, speed, x: 0, z: 0 };
+export function patrol(phase: number, speed: number, route = 0) {
+  return { phase, speed, route, x: 0, z: 0 };
 }
 export type Foot = Unit & {
   dead: boolean;
@@ -278,8 +278,20 @@ export function crowd(
     obstacles();
     for (const g of groups) {
       const a = g.phase + g.speed * time;
-      g.x = 4.4 * Math.cos(a);
-      g.z = 2.37 * Math.sin(a);
+      // Long sweeps, a loose figure eight, and a short oval give neighboring
+      // squads different turning points. Avoid quarter-turn jumps on the ends.
+      const c = Math.cos(a),
+        s = Math.sin(a);
+      if (g.route === 0) {
+        g.x = 5.67 * c;
+        g.z = 1.64 * s + 0.75 * c;
+      } else if (g.route === 1) {
+        g.x = 3.67 * c;
+        g.z = 4.23 * s * c;
+      } else {
+        g.x = 2.25 * c - 0.85 * s;
+        g.z = 2.32 * s;
+      }
     }
     first.fill(-1);
     for (let i = people.length - 1; i >= 0; i--) {

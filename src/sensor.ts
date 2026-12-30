@@ -121,19 +121,27 @@ export class Sensor {
         [0.62, 0.82, 1, 1.12, 1.32][quality] *
         scale,
     );
-    const w = Math.round(innerWidth * ratio),
-      h = Math.round(innerHeight * ratio);
+    const w = Math.max(1, Math.round(innerWidth * ratio)),
+      h = Math.max(1, Math.round(innerHeight * ratio));
     this.renderer.setSize(w, h, false);
     this.renderer.shadowMap.enabled = quality > 0;
     const size = Math.min(limit, quality >= 3 ? 4096 : 2048);
-    if (this.sun.shadow.mapSize.x !== size) {
+    if (!quality || this.sun.shadow.mapSize.x !== size) {
       this.sun.shadow.map?.dispose();
       this.sun.shadow.map = null;
       this.sun.shadow.mapSize.set(size, size);
     }
     if (changed || !this.sun.shadow.map)
       this.renderer.shadowMap.needsUpdate = true;
-    this.target.samples = quality >= 3 ? 4 : 0;
+    const samples =
+      quality >= 3 ? Math.min(4, this.renderer.capabilities.maxSamples) : 0;
+    if (
+      samples !== this.target.samples &&
+      w === this.target.width &&
+      h === this.target.height
+    )
+      this.target.dispose();
+    this.target.samples = samples;
     this.uni.lod.value = Math.max(1, Math.log2(Math.min(w, h)) - 2);
     this.target.setSize(w, h);
     this.uni.pixel.value.set(1 / w, 1 / h);

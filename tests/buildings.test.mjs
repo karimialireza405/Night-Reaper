@@ -107,3 +107,90 @@ test("pressurised cap rises while the reflector detaches and falls", () => {
   assert(localPeak(cylinders, fuel) < cap * 0.5);
   assert(localPeak(reflectors, radar) < dish * 0.5);
 });
+
+function localBoxes(scene, site) {
+  const mesh = scene.children[0],
+    pieces = [];
+  for (let i = 0; i < mesh.count; i++) {
+    const m = mesh.instanceMatrix.array.subarray(i * 16, i * 16 + 16);
+    if (
+      Math.abs(m[12] - site.x) > site.w / 2 + 0.5 ||
+      Math.abs(m[14] - site.z) > site.d / 2 + 0.5
+    )
+      continue;
+    pieces.push(m);
+  }
+  return pieces;
+}
+
+test("a breached command roof leaves an opening and retains part of the shell", () => {
+  const scene = new Scene(),
+    base = buildings(scene);
+  const post = base.find((site) => site.kind === "Command");
+  const panels = () =>
+    localBoxes(scene, post).filter((m) => Math.abs(m[13] - 11.76) < 0.01);
+  assert.equal(panels().length, 12);
+  post.damage(0.43, post.x, post.z);
+  post.update(3, () => {});
+  assert.equal(post.damageStage, 2);
+  assert(panels().length > 0 && panels().length < 12);
+  assert(
+    panels().every((m) => Math.abs(m[12] - post.x) > 3),
+    "Central roof removed",
+  );
+  post.damage(0.82, post.x, post.z);
+  post.update(3, () => {});
+  assert.equal(post.damageStage, 3);
+  assert.equal(panels().length, 0);
+  const pieces = localBoxes(scene, post);
+  assert(
+    pieces.some((m) => m[5] > 6),
+    "Standing walls remain",
+  );
+  assert(
+    pieces.every((m) => m[13] < 8),
+    "No unsupported equipment hanging above roof",
+  );
+  post.destroy();
+  post.update(4, () => {});
+  assert.equal(post.damageStage, 5);
+  for (const m of localBoxes(scene, post)) {
+    const minY =
+      m[13] - 0.5 * (Math.abs(m[1]) + Math.abs(m[5]) + Math.abs(m[9]));
+    assert(minY >= -0.04, "Rotated slabs should rest above the ground");
+  }
+});
+
+test("tower frames rotate at their footings, raise dust at contact, and then sleep", () => {
+  const scene = new Scene(),
+    base = buildings(scene);
+  for (const name of ["Relay", "Control tower"]) {
+    const site = base.find((s) => s.kind === name);
+    const beacon = scene.children.at(-1);
+    let offset = -1;
+    for (let i = 0; i < beacon.count; i++) {
+      const m = beacon.instanceMatrix.array;
+      if (Math.hypot(m[16 * i + 12] - site.x, m[16 * i + 14] - site.z) < 4)
+        offset = 16 * i;
+    }
+    assert(offset >= 0);
+    const m = beacon.instanceMatrix.array;
+    const start = m[offset + 13],
+      direction = name === "Relay" ? 1 : -1;
+    const dust = [];
+    const step = (dt) =>
+      site.update(dt, (x, z, size) => dust.push({ x, z, size }));
+    site.destroy();
+    step(0.8);
+    assert(m[offset + 13] < start && m[offset + 13] > start * 0.6);
+    assert((m[offset + 14] - site.z) * direction > 3);
+    const before = dust.length;
+    step(2);
+    assert(m[offset + 13] < start * 0.4);
+    assert(
+      dust.slice(before).some((p) => (p.z - site.z) * direction > site.h * 0.7),
+    );
+    assert.equal(site.damageStage, 5);
+    assert.equal(step(0.25), false);
+  }
+});

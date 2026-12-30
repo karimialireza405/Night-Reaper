@@ -124,3 +124,81 @@ test("convoy brakes behind a disabled vehicle in the narrow lane and passes on w
   assert(follower.speed < 0.1);
   assert(lateral > 4 && passer.distance > wreck.distance);
 });
+
+test("patrol routes, connected elbow joints, independent motion, and close-up LOD", () => {
+  const scene = new Scene(),
+    army = units(scene);
+  const infantry = army.items.filter((u) => u.kind === "troop");
+  assert.equal(new Set(infantry.map((u) => u.group)).size, 80);
+  assert.equal(new Set(infantry.map((u) => u.group.route)).size, 3);
+  const arms = scene.getObjectByName("Arms"),
+    forearms = scene.getObjectByName("Forearms");
+  assert.equal(forearms.count, 4000);
+  function checkElbow(i) {
+    const j = i * 16,
+      up = arms.instanceMatrix.array,
+      down = forearms.instanceMatrix.array;
+    for (let k = 0; k < 3; k++) {
+      const expected = up[j + 12 + k] - 0.314 * up[j + 4 + k];
+      assert(Math.abs(down[j + 12 + k] - expected) < 0.00004);
+    }
+    const cosine =
+      up[j + 4] * down[j + 4] +
+      up[j + 5] * down[j + 5] +
+      up[j + 6] * down[j + 6];
+    assert(Number.isFinite(cosine));
+    return cosine;
+  }
+  const resting = checkElbow(0);
+  const who = infantry[0];
+  army.react(who.x - 5, who.z - 5, 14);
+  army.update(1.2, 1.2);
+  assert(who.speed > 1);
+  assert(checkElbow(0) < resting - 0.1);
+  checkElbow(1);
+  const camera = new PerspectiveCamera(12, 1.6, 1, 1600);
+  camera.position.set(158, 185, 217);
+  camera.lookAt(0, 0, -18);
+  const gear = scene.getObjectByName("Running gear"),
+    fine = gear.geometry;
+  army.update(0.05, 1.25, camera, 2);
+  assert(
+    gear.count > 0 &&
+      gear.geometry.attributes.position.count <
+        fine.attributes.position.count / 3,
+  );
+  assert(forearms.count > 0 && forearms.count < 4000);
+  camera.fov = 1.98;
+  camera.updateProjectionMatrix();
+  army.update(0.05, 1.3, camera, 2);
+  assert.equal(fine, gear.geometry);
+  camera.fov = 47;
+  camera.updateProjectionMatrix();
+  army.update(0.05, 1.35, camera, 2);
+  assert.equal(forearms.count, 0);
+});
+
+test("moving and parked vehicles have different heat loads, surviving slot recycling", () => {
+  const scene = new Scene(),
+    army = units(scene);
+  const hot = army.items.find((c) => c.kind === "tank" && c.speed > 0);
+  const cold = army.items.find((c) => c.kind === "tank" && c.speed === 0);
+  const heat = scene
+    .getObjectByName("Engine decks")
+    .geometry.getAttribute("engineLoad");
+  const parkedLoad = heat.getX(cold.index);
+  const slot = cold.index;
+  assert(parkedLoad > 0 && heat.getX(hot.index) > parkedLoad);
+  hot.destroy();
+  army.update(0.1, 0.1);
+  assert.equal(cold.index, slot - 1);
+  assert.equal(heat.getX(cold.index), parkedLoad);
+  const camera = new PerspectiveCamera(18, 1.77, 1, 1800);
+  camera.position.set(158, 185, 217);
+  camera.lookAt(0, 0, -18);
+  army.update(0.1, 0.2, camera);
+  const active = army.items.filter((c) => c.kind === "tank" && c.index >= 0);
+  assert(active.length > 0 && active.length < 199);
+  for (const c of active)
+    assert(Math.abs(heat.getX(c.index) - c.warmth) < 1e-6);
+});

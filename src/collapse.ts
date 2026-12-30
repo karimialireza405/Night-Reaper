@@ -16,6 +16,8 @@ type Motion = {
   age: number;
   spin: number;
   pivot: boolean;
+  hinge: boolean;
+  clearance: number;
   crush: boolean;
   keep: boolean;
   bounce: number;
@@ -49,13 +51,33 @@ export function structure(
   const rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   const sign = rand() > 0.5 ? 1 : -1;
-  const pivotAxis = new THREE.Vector3(1, 0, sign * 0.12).normalize();
-  const centre = new THREE.Vector3(x, 0, z);
+  // Pivot about the edge of the footing. The wider observation cabin
+  // has to meet the ground before the narrower communications lattice.
+  const relay = kind === "Relay";
+  const direction = relay ? 1 : -1;
+  const pivotAxis = new THREE.Vector3(direction, 0, sign * 0.06).normalize();
+  const centre = new THREE.Vector3(
+    x,
+    0.12,
+    z + direction * (relay ? 1.98 : 3.15),
+  );
+  const hingeAngle = relay ? 1.56 : 1.393;
+  const foundation =
+    kind === "Substation"
+      ? 0.48
+      : hangar || shed
+        ? 0.42
+        : command || kind === "Depot" || kind === "Barracks"
+          ? 0.66
+          : 0;
+  let nextShadow = 0;
+  let landed = false;
   const position = new THREE.Vector3(),
     dimensions = new THREE.Vector3();
   const rotation = new THREE.Quaternion();
   const turn = new THREE.Quaternion();
   const vertical = new THREE.Vector3(0, 1, 0);
+  const support = new THREE.Matrix4();
   const proximity = (p: Part) =>
     Math.hypot(
       (p.matrix.elements[12] - impactX) / w,
@@ -79,7 +101,7 @@ export function structure(
     const roof = role === "roof",
       wall = role === "wall",
       trim = role === "trim";
-    const pivot = tower && y > 4.8 && stage === 4;
+    const pivot = tower && y > (relay ? 0.95 : 4.8) && stage === 4;
     const crush = role === "skin";
     const lid = role === "cap";
     // Reserve room for large slabs and masts even under overlapping blasts.
@@ -94,7 +116,8 @@ export function structure(
     const velocity = new THREE.Vector3();
     const rest = initial.clone();
     const loose = trim && !pivot && Math.max(scale.x, scale.z) < 5;
-    let floor = 0.22 + rand() * 0.66;
+    const hinge = wall && y - scale.y / 2 < 0.1;
+    let floor = 0.06 + rand() * 0.22;
     if (pivot) {
       delay = 0.03;
     } else if (crush) {
@@ -102,7 +125,7 @@ export function structure(
     } else if (lid || role === "dish") {
       // A detached tank lid lifts under pressure. Reflectors pitch forward.
       velocity.set(sign * (lid ? 6 : 2), lid ? 11 : 2, lid ? 3 : 6);
-      floor = lid ? 1 : 1.75;
+      floor = lid ? 0.08 : 0.12;
       rest.setFromEuler(new THREE.Euler(lid ? 0.12 : 0.34, rand() * 3, 0.08));
       delay = 0;
     } else if (roof) {
@@ -120,7 +143,7 @@ export function structure(
       } else {
         velocity.set(u * 0.15, 0, v * 0.11);
       }
-      floor += command ? y * 0.12 : 0.44;
+      floor += command ? y * 0.1 : 0.25;
       rest.setFromEuler(
         new THREE.Euler(
           (rand() - 0.5) * 0.42,
@@ -129,13 +152,15 @@ export function structure(
         ),
       );
     } else if (wall) {
-      const inward = rand() > 0.35 ? -1 : 1;
-      velocity.set(inward * u * 0.29, rand() * 1.7, inward * v * 0.29);
+      // Lower panels fold around their sills, upper panels fall freely.
+      // Prefer inward falls so debris stays close to the original footprint.
+      const outward = rand() > 0.18 ? -1 : 1;
+      velocity.set(outward * u * 0.29, rand() * 1.7, outward * v * 0.29);
       rest.setFromEuler(
         new THREE.Euler(
-          scale.x >= scale.z ? -Math.sign(v || 1) * inward * 1.38 : 0,
+          scale.x >= scale.z ? Math.sign(v || 1) * outward * 1.44 : 0,
           (rand() - 0.5) * 0.65,
-          scale.x < scale.z ? Math.sign(u || 1) * inward * 1.38 : 0,
+          scale.x < scale.z ? -Math.sign(u || 1) * outward * 1.44 : 0,
         ),
       );
       delay *= 0.43;
@@ -154,17 +179,23 @@ export function structure(
         ),
       );
     }
-    const duration = pivot
-      ? kind === "Relay"
-        ? 1.5
-        : 1.28
-      : crush
-        ? 0.68
-        : (velocity.y +
-            Math.sqrt(
-              velocity.y * velocity.y + 2 * gravity * Math.max(0.12, y - floor),
-            )) /
-          gravity;
+    const clearance = floor + foundation;
+    support.compose(centre, rest, scale);
+    floor = clearance + p.batch.support(support);
+    const duration = hinge
+      ? 0.62 + 0.035 * scale.y + rand() * 0.16
+      : pivot
+        ? kind === "Relay"
+          ? 1.5
+          : 1.28
+        : crush
+          ? 0.68
+          : (velocity.y +
+              Math.sqrt(
+                velocity.y * velocity.y +
+                  2 * gravity * Math.max(0.12, y - floor),
+              )) /
+            gravity;
     falling.push({
       p,
       start,
@@ -175,6 +206,8 @@ export function structure(
       duration,
       age: -delay,
       pivot,
+      hinge,
+      clearance,
       crush,
       spin: loose ? (rand() > 0.5 ? 1 : -1) * Math.PI * 2 : 0,
       keep: !trim || pivot || (Math.max(scale.x, scale.z) < 7 && rand() < 0.36),
@@ -194,10 +227,16 @@ export function structure(
     dimensions.copy(m.scale);
     if (m.pivot) {
       // Shared pivot keeps the lattice rigid until ground contact.
-      turn.setFromAxisAngle(pivotAxis, (1.48 - rebound * 0.22) * f * f);
+      turn.setFromAxisAngle(pivotAxis, (hingeAngle - rebound * 0.22) * f * f);
       position.copy(m.start).sub(centre).applyQuaternion(turn).add(centre);
-      position.y = Math.max(0.29, position.y);
       rotation.multiplyQuaternions(turn, m.initial);
+    } else if (m.hinge) {
+      rotation.slerpQuaternions(m.initial, m.rest, f * f - rebound * 0.18);
+      position
+        .set(0, m.scale.y / 2, 0)
+        .applyQuaternion(rotation)
+        .add(m.start);
+      position.y -= m.scale.y / 2;
     } else if (m.crush) {
       const ratio = 1 - 0.81 * f * f + rebound * 0.18;
       dimensions.y *= ratio;
@@ -213,6 +252,13 @@ export function structure(
         rotation.multiply(turn.setFromAxisAngle(vertical, m.spin * f));
     }
     p.matrix.compose(position, rotation, dimensions);
+    // Constrain the actual rotated lower face, not the panel centre. Blend
+    // contact in so that panels do not jump up on the first frame.
+    const clearance = m.pivot || m.crush ? 0 : m.clearance * f;
+    p.matrix.elements[13] = Math.max(
+      position.y,
+      p.batch.support(p.matrix) + clearance,
+    );
     p.batch.move(p);
   }
 
@@ -221,9 +267,15 @@ export function structure(
     stage = next;
     elapsed = 0;
     dustWave = 0;
+    nextShadow = 0.43;
     dirty = true;
     const intact = model.filter((p) => p.role !== "base" && !detached.has(p));
     if (stage === 4) {
+      // Walls and roofs have priority over small fixtures when several
+      // structures are falling at once.
+      intact.sort(
+        (a, b) => Number(a.role === "trim") - Number(b.role === "trim"),
+      );
       for (const p of intact) drop(p);
       return;
     }
@@ -243,7 +295,10 @@ export function structure(
       if (stage === 1) continue;
       // Include the two central pitched bays even at the ridge seam.
       const cutoff = stage === 2 ? 0.31 : 0.46;
-      let fail = r < cutoff;
+      // Even at the centre of a long shed the roof is supported at its
+      // perimeter. Remove a subset of those supports in a partial collapse.
+      const radius = p.role === "wall" && stage === 3 ? 0.535 : cutoff;
+      let fail = r < radius;
       if (tower) fail = y > h * (stage === 2 ? 0.91 : 0.66);
       if (radar) fail = stage === 2 ? y > 10.9 && p.role !== "dish" : y > 8.85;
       if (fuel)
@@ -253,13 +308,33 @@ export function structure(
             : y > h || (p.role === "skin" && y > h * 0.55);
       if (fail) drop(p);
     }
+    if (stage < 2) return;
+    // A hit near a seam can remove both supporting bays without hitting
+    // the centre of an AC unit, vent or skylight. Check its footprint
+    // against the remaining roof panels on the same storey.
+    const panels = intact.filter((p) => p.role === "roof" && !detached.has(p));
+    const eave = command ? 6.6 : hangar || shed ? h * 0.77 : h;
     for (const p of intact) {
-      if (
-        p.role === "shade" &&
-        stage >= 2 &&
-        proximity(p) < (stage === 2 ? 0.32 : 0.65)
-      )
+      if (detached.has(p) || (p.role !== "trim" && p.role !== "shade"))
+        continue;
+      const a = p.matrix.elements;
+      if (p.role === "shade" && proximity(p) < (stage === 2 ? 0.32 : 0.65)) {
         drop(p);
+        continue;
+      }
+      if (a[13] < eave || tower || fuel || radar || kind === "Substation")
+        continue;
+      const supported = panels.some((panel) => {
+        const b = panel.matrix.elements;
+        if (command && a[13] > 11.5 !== b[13] > 11.5) return false;
+        return (
+          Math.abs(a[12] - b[12]) <=
+            (Math.abs(a[0]) + Math.abs(b[0])) * 0.5 + 0.03 &&
+          Math.abs(a[14] - b[14]) <=
+            (Math.abs(a[10]) + Math.abs(b[10])) * 0.5 + 0.03
+        );
+      });
+      if (!supported) drop(p);
     }
   }
 
@@ -280,9 +355,14 @@ export function structure(
     },
     update(dt, dust) {
       if (asleep) return false;
-      const refresh = dirty;
+      let refresh = dirty;
       dirty = false;
       elapsed += dt;
+      // Refresh cached shadows during long collapses, especially for masts.
+      if (elapsed >= nextShadow && falling.length) {
+        refresh = true;
+        nextShadow = elapsed + 0.43;
+      }
       const waves = stage === 4 ? 3 : stage >= 2 ? 2 : 1;
       while (dustWave < waves && elapsed >= [0, 0.58, 1.14][dustWave]) {
         if (!dustWave)
@@ -305,6 +385,18 @@ export function structure(
         m.age += dt;
         if (m.age < 0) continue;
         animate(m);
+        if (m.age >= m.duration && m.age - dt < m.duration) {
+          if (m.pivot && !landed) {
+            landed = true;
+            dust(
+              x - pivotAxis.z * h * 0.78,
+              centre.z + direction * h * 0.82,
+              relay ? 2.8 : 5.6,
+            );
+          } else if (m.p.role === "dish" || m.p.role === "cap") {
+            dust(position.x, position.z, 4);
+          }
+        }
         if (m.age < m.duration + 0.32) continue;
         if (!m.keep) m.p.batch.remove(m.p);
         budget.slots++;

@@ -102,3 +102,47 @@ test("exhaust drifts in the wind and the pools stay bounded under load", () => {
   }
   fx.dispose();
 });
+
+test("heavy blasts stagger flames and shed ejecta before the smoke clears", () => {
+  const { scene, camera, fx } = setup();
+  const cloud = scene.getObjectByName("Rolling flame and smoke");
+  const state = cloud.geometry.getAttribute("state");
+  const countKind = (kind) => {
+    let count = 0;
+    for (let i = 0; i < cloud.count; i++) {
+      if (state.getZ(i) === kind) count++;
+    }
+    return count;
+  };
+
+  fx.impact(0, 0, 2, []);
+  fx.update(0.01, camera, false);
+  const initialFlames = countKind(0);
+  assert(initialFlames > 0);
+  assert.equal(countKind(4), 1);
+
+  fx.update(0.29, camera, false);
+  assert(countKind(0) > initialFlames);
+  assert(countKind(6) > 0);
+
+  // The elongated ejecta should face the camera even when it banks.
+  camera.rotateZ(Math.PI / 3);
+  camera.updateMatrixWorld();
+  fx.update(0.01, camera, true);
+  const matrix = new Matrix4();
+  const normal = new Vector3();
+  const axis = new Vector3().setFromMatrixColumn(camera.matrixWorld, 2);
+  assert(countKind(6) > 0);
+  for (let i = 0; i < cloud.count; i++) {
+    if (state.getZ(i) !== 6) continue;
+    cloud.getMatrixAt(i, matrix);
+    normal.setFromMatrixColumn(matrix, 2).normalize();
+    assert(normal.dot(axis) > 0.999);
+  }
+
+  fx.update(0.65, camera, true);
+  assert.equal(countKind(6), 0);
+  assert.equal(countKind(4), 0);
+  assert(countKind(1) > 0);
+  fx.dispose();
+});

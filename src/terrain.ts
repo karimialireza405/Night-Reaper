@@ -360,8 +360,12 @@ function compoundAtlas() {
           line(x, z, 74 / 12, 0, 0.11, "#211d193d");
           line(x, z, 0, 37 / 6, 0.11, "#211d193d");
         }
-      rect(-36, 3.35, 72, 0.25, "#f3c45eb4");
-      for (let x = -35; x < 35; x += 10) {
+      // Each yard has a different maintenance history. Leave the main
+      // roads and parking positions clear, including the reversing bays.
+      const wear = randomSource((row * 5 + col + 1) * 7501);
+      const marking = wear() > 0.38;
+      if (marking) rect(-36, 3.35, 72, 0.25, "#f3c45eb4");
+      for (let x = -35; marking && x < 35; x += 10) {
         for (let i = 0; i < 5; i++)
           line(x + i * 1.1, 3.8, 0.85, -1.2, 0.43, "#f4cd76a8");
       }
@@ -398,6 +402,30 @@ function compoundAtlas() {
           );
           g.stroke();
         }
+      }
+      // Faded aggregate patches, repaired sections and circular tire scuffs.
+      for (let j = 0; j < 4; j++) {
+        const x = wear() * 50 - 31;
+        const z = wear() * 9 + 8;
+        rect(
+          x,
+          z,
+          2 + wear() * 9,
+          1 + wear() * 3,
+          wear() < 0.5 ? "#413c3328" : "#dfd0ac26",
+        );
+        g.save();
+        g.translate(x, z);
+        g.rotate(wear() * Math.PI);
+        g.strokeStyle = "#2a231936";
+        g.lineWidth = 0.27 + wear() * 0.35;
+        const a = wear() * 2.2 + 0.63;
+        for (const r of [5.5, 8.2]) {
+          g.beginPath();
+          g.arc(0, 0, r, 0, a);
+          g.stroke();
+        }
+        g.restore();
       }
       g.restore();
       if (rearParking) g.translate(0, -14);
@@ -553,6 +581,12 @@ function valley(noise: ReturnType<typeof noiseField>) {
       accessWay += 0.16 * (1.0-smoothstep(0.06,0.22,abs(road-6.3)));
       vec3 base = mix(pavement,accessWay,outer);
       base = mix(base, sand,smoothstep(0.14,0.44,dust+fleck*0.5)*0.46);
+      // Long windrows run obliquely across district boundaries. Broader
+      // deposits mask some of the paint and collect in old wheel ruts.
+      vec2 drift = mat2(.88,-.47,.47,.88)*m;
+      float bank = texture2D(aggregate,drift*vec2(.0013,.0061)+largeGrain*.052).g;
+      float deposit = smoothstep(.5,.8,bank+dust*.39+fleck*.2);
+      base = mix(base, sand*vec3(1.05,1.,.94), deposit*.53);
       vec2 wind=vec2(-.008,-.0027)*conditions.x;
       float cloud=texture2D(aggregate,m/910.+wind).g;
       float shelter=smoothstep(.35,.68,cloud);
@@ -561,7 +595,7 @@ function valley(noise: ReturnType<typeof noiseField>) {
       // Stone, packed earth, and tarmac cool at different rates. IR
       // retains a weaker imprint of the moving cloud layer than daylight.
       float mass=smoothstep(.09,.31,base.r);
-      float temperature=mix(.168,.357,mass)+.145*pockets+.046*largeGrain;
+      float temperature=mix(.16,.35,mass)+.163*pockets+.046*largeGrain+.026*deposit;
       base=mix(base,vec3(temperature),conditions.y*.84);
       diffuseColor.rgb *= base*detail*(1.-shelter*mix(.31,.094,conditions.y));
     `,

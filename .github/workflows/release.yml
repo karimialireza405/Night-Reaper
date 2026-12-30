@@ -1,4 +1,4 @@
-name: Package a playable prerelease
+name: Publish stable game
 on:
   push:
     tags: ['v*.*.*']
@@ -7,6 +7,7 @@ permissions:
 jobs:
   package:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -15,14 +16,17 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - name: Verify release version
+        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run build
-      - run: cp dist/index.html Night-Reaper.html
+      - run: cmp dist/index.html dist/Night-Reaper.html && sha256sum dist/Night-Reaper.html
       - uses: actions/upload-artifact@v4
         with:
           name: playable
-          path: Night-Reaper.html
+          path: dist/Night-Reaper.html
+          if-no-files-found: error
   release:
     needs: package
     runs-on: ubuntu-latest
@@ -37,7 +41,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" Night-Reaper.html --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --prerelease --title "Night Reaper $GITHUB_REF_NAME · Dust Veil" \
-            --notes 'Download Night-Reaper.html and open it in a WebGL 2 browser. Press C for Classic, V for vision modes, and ? for controls.
+            --verify-tag --latest --title "Night Reaper — Inferno Update" \
+            --notes 'Download **Night-Reaper.html** and open it in a WebGL 2 browser. Play offline. Use V for optics, C for the HUD, G for missile follow and Esc for settings.
 
-          فایل Night-Reaper.html را دانلود کن و در مرورگر باز کن. برای نمای کلاسیک کلید C را بزن.'
+          Inferno adds layered explosions, staged building collapse, new unit animation, four sensor modes and two fictional projectiles, WISP and EMBER.
+
+          فایل **Night-Reaper.html** را دانلود کن و با مرورگری که WebGL 2 دارد باز کن. برای تغییر دید V، تغییر رابط C، تعقیب موشک G و تنظیمات Esc را بزن. بازی آفلاین اجرا می‌شود.'

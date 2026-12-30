@@ -31,7 +31,7 @@ export class Hud {
   });
   hitTime = 0;
   classic = false;
-  classicOptics(x: number, y: number, bearing: number) {
+  classicOptics(x: number, y: number, bearing: number, pitch: number) {
     const c = this.ctx;
     const radius = Math.min(innerWidth * 0.235, innerHeight * 0.32);
     c.save();
@@ -65,22 +65,61 @@ export class Hud {
 
     const compact = innerWidth < 720;
     c.save();
-    c.translate(innerWidth * 0.5, compact ? innerHeight * 0.795 : 36);
     c.font = '12px "IBM Plex Mono"';
     c.textAlign = "center";
     c.fillStyle = white;
     c.shadowColor = "#000e";
     c.shadowBlur = 3;
+    // A rotating north cue and camera tilt indicator, independent of aim.
+    if (innerHeight > 500 || compact) {
+      c.save();
+      const cx = innerWidth - (compact ? 72 : Math.max(130, innerWidth * 0.16));
+      const cy =
+        compact && innerHeight < 500 ? innerHeight * 0.56 : innerHeight - 132;
+      c.translate(cx, cy);
+      c.strokeStyle = "rgba(255,255,255,.72)";
+      c.lineWidth = 1;
+      c.beginPath();
+      c.arc(0, 0, 18, 0, Math.PI * 2);
+      c.moveTo(-33, -23);
+      c.lineTo(-33, 23);
+      for (let j = -2; j <= 2; j++) {
+        c.moveTo(-36, j * 10);
+        c.lineTo(-30, j * 10);
+      }
+      c.stroke();
+      c.fillRect(-38, Math.min(21, Math.max(-21, (pitch - 45) * 0.5)), 10, 2);
+      const north = (-bearing * Math.PI) / 180;
+      const nx = Math.sin(north),
+        ny = -Math.cos(north);
+      c.fillRect(nx * 18 - 1.5, ny * 18 - 1.5, 3, 3);
+      c.fillText("N", nx * 26, ny * 26 + 4);
+      c.fillRect(-1, -1, 2, 2);
+      const value = compact
+        ? Math.round(bearing + 360) % 360
+        : Math.round(pitch);
+      c.fillText(
+        (compact ? "" : "EL ") + pad(value, compact ? 3 : 2) + "°",
+        -8,
+        45,
+      );
+      c.restore();
+    }
+    if (compact) {
+      c.restore();
+      return;
+    }
+    c.translate(innerWidth * 0.5, 36);
     c.fillText(pad(Math.round(bearing + 360) % 360, 3) + "°", 0, -2);
     for (let i = Math.floor(bearing) - 17; i <= bearing + 17; i++) {
-      const u = (i - bearing) * (compact ? 4 : 6.5);
+      const u = (i - bearing) * 6.5;
       const deg = (i + 360) % 360;
       c.globalAlpha = Math.min(
         0.87,
         Math.max(0, (17 - Math.abs(i - bearing)) * 0.21),
       );
       c.fillRect(Math.round(u), 5, 1, i % 5 === 0 ? 8 : 3);
-      if (!compact && i % 10 === 0 && Math.abs(u) > 28)
+      if (i % 10 === 0 && Math.abs(u) > 28)
         c.fillText(["N", "E", "S", "W"][deg / 90] ?? pad(deg, 3), u, -2);
     }
     c.globalAlpha = 1;
@@ -281,7 +320,13 @@ export class Hud {
       }
       c.restore();
     }
-    if (this.classic) this.classicOptics(x, y, bearing);
+    if (this.classic)
+      this.classicOptics(
+        x,
+        y,
+        bearing,
+        (Math.asin(camera.matrixWorld.elements[9]) * 180) / Math.PI,
+      );
     else this.reticle(x, y, t);
     const secs = Math.ceil(m.remaining);
     write(

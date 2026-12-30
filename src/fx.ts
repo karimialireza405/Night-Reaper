@@ -69,31 +69,50 @@ const cloud = /* glsl */ `
     float a = vState.x;
     float seed = vState.y;
     float kind = vState.z;
-    vec2 uv = p*.35 + vec2(seed, seed*.53);
-    vec3 n = texture2D(field, uv - a*vec2(.1,.34)).rgb;
-    vec2 warp = (n.rg-.5)*.34;
-    vec3 detail = texture2D(field, uv*1.72 + warp + vec2(a*.1,-a*.93)).rgb;
-    float turbulence = (n.r-.5)*.74 + (detail.g-.5)*.52;
     float r = length(p);
+    if (r > 1.) discard;
+    vec2 uv = p*.35 + vec2(seed, seed*.53);
+    // Opposing curl in the expanding core and the outer rim.
+    vec2 curl = vec2(-p.y,p.x) * (.53-r) * a;
+    if (kind < 1.5) uv += curl * (fract(seed)-.5);
+    vec3 n = texture2D(field, uv - a*vec2(.1,.34)).rgb;
+    vec2 warp = (n.rg-.5)*.37;
+    vec3 detail = texture2D(field, uv*1.89 + warp + vec2(a*.1,-a*.81)).rgb;
+    float turbulence = (n.r-.5)*.74 + (detail.g-.5)*.52;
     float edge = 1. - smoothstep(.72,1.,r);
-    float density = clamp(.76 - length(p+warp) + turbulence,0.,1.);
-    float opacity = smoothstep(0.,.40,density) * edge;
+    float density = clamp(.79 - length(p+warp) + turbulence,0.,1.);
+    float opacity = smoothstep(0.,.41,density) * edge;
+    float relief = n.b + detail.b - 1.;
     float light = clamp(.39 + dot(p,vec2(-.21,.34)) + .66*turbulence
-                        + .31*(n.b+detail.b-1.),0.,1.);
+                        + .36*relief,0.,1.);
     vec3 col;
     if (kind < .5) {
       // The hot front rolls outward, then cools into dark, ragged soot.
-      float heat = clamp(.98 + density*.51 - a*1.38 + turbulence*1.46 - r*.34,0.,1.);
-      float coal = smoothstep(.05,.46,heat);
-      float amber = smoothstep(.32,.85,heat);
-      float white = smoothstep(.78,1.,heat);
-      col = vec3(.014 + .048*light) + vec3(coal, amber*.61 + white*.33, amber*.035 + white*.52);
-      if(thermal) col = vec3(.064 + .08*light + heat*heat*.91);
+      float folds = smoothstep(.04,.44,abs(detail.r + n.g - 1.));
+      float heat = clamp(.81 + density*.46 - a*1.25 - r*.24
+                   + turbulence*1.28 + relief*.139 + folds*.21,0.,1.);
+      float coal = smoothstep(.09,.56,heat);
+      float amber = smoothstep(.33,.94,heat);
+      float white = smoothstep(.86,1.,heat);
+      col = vec3(.009 + .037*light)
+          + vec3(coal, .069*coal + amber*.51 + white*.36, amber*.043 + white*.52);
+      if(thermal) col = vec3(.057 + .088*light + heat*heat*.83);
     } else if (kind < 1.5) {
       // Dense oil smoke, backlit on the lower face near a burning wreck.
-      float scatter = .011+.15*light*light + .064*a;
-      col = vec3(1.,.96,.89)*scatter + vec3(.29,.048,.005)*max(0.,.31-a)*(1.-p.y);
-      if (thermal) col = vec3(.06 + .122*light + .18*max(0.,.65-a));
+      float scatter = .008+.14*light*light + .044*a;
+      float bounce = max(0.,.29-a)*(1.-p.y)*(.74+turbulence+.38*relief);
+      col = vec3(1.,.96,.89)*scatter + vec3(.38,.083,.01)*bounce;
+      if (thermal) col = vec3(.031 + .15*light + .31*bounce + .084*max(0.,.65-a));
+    } else if (kind > 5.5) {
+      // Narrow tongues of ejecta with dense heads and a widening, torn wake.
+      float tip = .5 + .5*p.y;
+      float width = .77-.55*tip + .16*a;
+      float line = abs(p.x + warp.y + (n.r-.5)*.22);
+      float head = smoothstep(.52,.87,tip);
+      opacity = edge*smoothstep(0.,.53,width-line+turbulence*.67)
+                     * smoothstep(.04,.38,tip)*(.61+head);
+      col = vec3(.098,.071,.048)*(.4+light) + vec3(.92,.33,.041)*head*(1.-a);
+      if (thermal) col = vec3(.06 + .17*light + head*.72*(1.-a));
     } else {
       float haze = .47+.92*light;
       col = kind < 2.5 ? vec3(.48,.345,.216)*haze : vec3(.52,.50,.46)*haze;
@@ -104,8 +123,14 @@ const cloud = /* glsl */ `
         opacity *= smoothstep(.18,.72,strands + turbulence*.48);
         col = thermal ? vec3(.34) : vec3(.66,.49,.30);
       } else if (kind > 3.5) {
-        float band = abs(r-.74+turbulence*.12);
-        opacity = edge*(1.-smoothstep(.0,.11,band))*(.5+n.r);
+        // A brief pressure front followed by a thicker veil of disturbed sand.
+        float band = r-.78 + turbulence*.115;
+        float front = 1.-smoothstep(.0,.052,abs(band));
+        float veil = (1.-smoothstep(.0,.19,abs(band+.115)))
+                         * smoothstep(.14,.81,detail.r + turbulence);
+        opacity = edge * clamp(.90*front+.87*veil,0.,1.) * (.45+n.r);
+        col = thermal ? vec3(.19+front*.34+veil*.11)
+                      : vec3(.54,.42,.29)*haze + vec3(.32,.34,.34)*front;
       }
     }
     gl_FragColor = vec4(col, opacity*vState.w);
@@ -123,11 +148,15 @@ const scar = /* glsl */ `
     float grain = (rough.g-.5)*.54+(grit.r-.5)*.23;
     float r = length(p)+grain;
     float lip = smoothstep(.2,.39,r)*(1.-smoothstep(.4,.60,r));
-    float glow = exp(-.21*(seconds-vState.x))*smoothstep(.49,.82,grit.r)*lip;
+    float age = max(0.,seconds-vState.x);
+    // Isolated embers stay bright after the surface of the bowl has cooled.
+    float embers = smoothstep(.52,.78,grit.r+grain*.42)*lip;
+    float glow = exp(-.17*age)*embers*(.87+.13*sin(age*12.+rough.r*39.));
+    float bed = exp(-.12*age)*(1.-smoothstep(.11,.65,r))*(.43+.75*rough.r);
     vec3 col = vec3(.023,.017,.013) + vec3(.15,.102,.069)*lip*(rough.b+.5+grain);
     col *= clamp(.78+grain*3.1+.44*p.y,.17,1.8);
-    col += vec3(.64,.058,.006)*glow;
-    if (thermal) col = vec3(col.r*.55 + glow*.39 + .27*exp(-.13*(seconds-vState.x)));
+    col += vec3(.84,.103,.009)*glow + vec3(.27,.044,.008)*bed*exp(-.45*age);
+    if (thermal) col = vec3(.022 + lip*.063 + glow*.55 + .42*bed);
     gl_FragColor = vec4(col,(1.-smoothstep(.44,.95,r))*(1.-smoothstep(.78,1.,length(p))));
   }`;
 
@@ -231,7 +260,9 @@ const flame = 0,
   soot = 1,
   sand = 2,
   vapor = 3,
-  wave = 4;
+  wave = 4,
+  driftingDust = 5,
+  jet = 6;
 const random = Math.random;
 const jitter = () => random() - 0.5;
 
@@ -248,6 +279,8 @@ class Puff {
   seed = 0;
   kind = 0;
   depth = 0;
+  drag = 0;
+  lift = 0;
 }
 class Shard {
   pos = new T.Vector3();
@@ -372,6 +405,10 @@ export class Effects {
     this.chunks.count = 0;
     this.chunks.frustumCulled = false;
     this.chunks.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    this.chunks.instanceColor = new T.InstancedBufferAttribute(
+      new Float32Array(fragments * 3),
+      3,
+    ).setUsage(T.DynamicDrawUsage);
     scene.add(this.chunks, ...this.lights);
   }
   get stats() {
@@ -400,6 +437,7 @@ export class Effects {
     vx: number,
     vy: number,
     vz: number,
+    delay = 0,
   ) {
     const p = this.freePuffs.pop() ?? this.puffs.shift()!;
     p.kind = kind;
@@ -409,10 +447,16 @@ export class Effects {
     p.size = size;
     p.life = life;
     p.seed = random() * 15;
-    p.age = 0;
+    p.age = -delay;
     p.vx = vx;
     p.vy = vy;
     p.vz = vz;
+    p.drag = kind === flame ? 2.36 : kind === sand ? 1.86 : 0.82;
+    p.lift = kind === soot ? 4.2 : kind === vapor ? vy : 0;
+    if (kind === jet) {
+      p.drag = 3.1;
+      p.lift = -5.3;
+    }
     this.puffs.push(p);
   }
   trail(x: number, y: number, z: number, heavy: boolean) {
@@ -546,9 +590,10 @@ export class Effects {
     this.puff(flame, x, y + r * 0.24, z, r * 1.97, b.life, 0, r * 0.78, 0);
     const n = this.budget(b.tongues);
     const skew = jitter() * r;
+    const bearing = random() * Math.PI * 2;
     for (let i = 0; i < n; i++) {
-      const angle = i * 2.4 + random() * 0.4;
-      const scale = r * (0.47 + random() * 0.94);
+      const angle = bearing + i * 2.4 + jitter() * 0.75;
+      const scale = r * (0.46 + random() * 1.21);
       const vx = Math.cos(angle) * scale,
         vz = Math.sin(angle) * scale;
       this.puff(
@@ -556,12 +601,33 @@ export class Effects {
         x + vx * 0.11,
         y + r * 0.17,
         z + vz * 0.11,
-        r * (0.69 + random() * 0.93),
-        b.life * (0.64 + random() * 0.68),
-        vx * 1.54 + skew,
-        r * b.lift * (0.35 + random() * 0.73),
-        vz * 1.54,
+        r * (0.72 + random() * 0.86),
+        b.life * (0.61 + random() * 0.69),
+        vx * 1.61 + skew,
+        r * b.lift * (0.39 + random() * 0.92),
+        vz * 1.61,
+        i % 3 === 0 ? b.life * (0.072 + random() * 0.19) : 0,
       );
+    }
+    // Fast, short-lived streaks of dark material arc through the fireball.
+    // The finer fragments below continue moving after the dust dissipates.
+    if (r > 3) {
+      const jets = this.budget(b.tongues * 0.59);
+      for (let i = 0; i < jets; i++) {
+        const angle = bearing + i * 2.4 + jitter() * 0.8;
+        const speed = r * (3.74 + random() * 3.34);
+        this.puff(
+          jet,
+          x,
+          y + r * 0.17,
+          z,
+          r * (1.14 + random() * 0.79),
+          0.41 + random() * 0.42,
+          Math.cos(angle) * speed,
+          speed * (0.08 + random() * 0.91),
+          Math.sin(angle) * speed,
+        );
+      }
     }
     const p = this.budget(b.plume);
     for (let j = 0; j < p; j++) {
@@ -570,8 +636,8 @@ export class Effects {
         x + jitter() * r,
         y + r * 0.34,
         z + jitter() * r,
-        r * (0.78 + random() * 0.71),
-        2.5 + random() * 3.24,
+        r * (1.04 + random() * 0.71),
+        3.31 + random() * 3.04,
         jitter() * r * 2,
         r * b.lift * (0.49 + random() * 0.6),
         jitter() * r * 2,
@@ -594,7 +660,7 @@ export class Effects {
       s.age = 0;
       s.life = s.spark ? 0.31 + random() * 0.92 : 6 + random() * 3;
       s.size = s.spark
-        ? 0.052 + random() * 0.11
+        ? 0.075 + random() * 0.14
         : Math.min(1.6, r * (0.022 + random() * 0.081));
       this.scraps.push(s);
     }
@@ -676,19 +742,30 @@ export class Effects {
 
   private updateShards(dt: number, thermal: boolean) {
     const d = this.transform;
+    const drag = 1.55;
+    const keep = Math.exp(-dt * drag);
+    const along = (1 - keep) / drag;
+    const drop = (22 * (dt - along)) / drag;
     let active = 0,
       shown = 0;
     for (const s of this.scraps) {
       s.age += dt;
-      if (s.age > s.life) {
+      if (s.age >= s.life) {
         this.freeScraps.push(s);
         continue;
       }
       this.scraps[active++] = s;
       if (s.speed.lengthSq() > 0) {
-        s.speed.y -= 22 * dt;
-        if (s.spark) s.speed.multiplyScalar(Math.exp(-dt * 1.55));
-        s.pos.addScaledVector(s.speed, dt);
+        if (s.spark) {
+          s.pos.addScaledVector(s.speed, along);
+          s.pos.y -= drop;
+          s.speed.multiplyScalar(keep);
+          s.speed.y -= 22 * along;
+        } else {
+          s.pos.addScaledVector(s.speed, dt);
+          s.pos.y -= 11 * dt * dt;
+          s.speed.y -= 22 * dt;
+        }
         if (s.pos.y < s.size * 0.3) {
           if (s.spark) {
             s.age = s.life;
@@ -706,13 +783,15 @@ export class Effects {
       d.scale.setScalar(s.size);
       if (s.spark) {
         const t = 1 - s.age / s.life;
-        const length = s.speed.length() * 0.065;
-        d.scale.z = length;
+        // Taper the width and cap the streak at its distance travelled.
+        const streak = Math.min(0.081, s.age);
+        d.scale.multiplyScalar(Math.min(1, t * 5));
+        d.scale.z = s.speed.length() * streak;
         d.quaternion.setFromUnitVectors(
           this.zAxis,
           this.direction.copy(s.speed).normalize(),
         );
-        d.position.addScaledVector(s.speed, -0.0325);
+        d.position.addScaledVector(s.speed, -streak * 0.5);
         this.color.setRGB(1 + t, t * t * 0.97, t * t * t * 0.39);
         if (thermal) this.color.setScalar(0.43 + t);
       } else {
@@ -722,9 +801,12 @@ export class Effects {
         d.scale.y *= 0.31;
         d.scale.z *= 1.52;
         d.scale.multiplyScalar(Math.min(1, s.life - s.age));
-        const glow = Math.exp(-s.age * 4);
+        const glow = Math.exp(-s.age * (2.47 - 0.62 * s.size));
         this.color.setRGB(0.043 + glow * 0.84, 0.034 + glow * 0.13, 0.021);
-        if (thermal) this.color.setScalar(0.067 + glow * 0.89);
+        if (thermal)
+          this.color.setScalar(
+            0.067 + glow * 0.69 + Math.exp(-s.age * 0.49) * 0.16,
+          );
       }
       d.updateMatrix();
       this.chunks.setMatrixAt(shown, d.matrix);
@@ -768,7 +850,7 @@ export class Effects {
         count++,
         this.now * 0.22,
         i * 0.162,
-        5,
+        driftingDust,
         0.145 * fade * fade,
       );
     }
@@ -793,19 +875,24 @@ export class Effects {
         continue;
       }
       this.puffs[active++] = p;
-      const drag = p.kind === flame ? 2.36 : p.kind === sand ? 1.86 : 0.82;
-      const retain = Math.exp(-dt * drag);
-      const follow = p.kind === wave ? 0 : p.kind === sand ? 0.36 : 1;
-      p.vx += (wind * follow - p.vx) * (1 - retain);
-      p.vz +=
-        ((-1.15 + 0.61 * Math.sin(this.now + p.seed)) * follow - p.vz) *
-        (1 - retain);
-      if (p.kind === flame) p.vy *= retain;
-      if (p.kind === soot) p.vy += (4.2 - p.vy) * (1 - retain);
-      if (p.kind === sand) p.vy *= retain;
-      p.x += dt * p.vx;
-      p.y += dt * p.vy;
-      p.z += dt * p.vz;
+      if (p.age < 0) continue;
+      if (p.kind !== wave) {
+        // Integrate the drag curve over the active part of this frame.
+        // This keeps fast-moving jets consistent across frame rates.
+        const step = Math.min(dt, p.age);
+        const decay = 1 - Math.exp(-step * p.drag);
+        const offset = step - decay / p.drag;
+        const follow = p.kind === sand ? 0.36 : 1;
+        const dx = wind * follow - p.vx;
+        const dy = p.lift - p.vy;
+        const dz = (-1.15 + 0.61 * Math.sin(this.now + p.seed)) * follow - p.vz;
+        p.x += step * p.vx + offset * dx;
+        p.y += step * p.vy + offset * dy;
+        p.z += step * p.vz + offset * dz;
+        p.vx += decay * dx;
+        p.vy += decay * dy;
+        p.vz += decay * dz;
+      }
       this.bounds.center.set(p.x, p.y, p.z);
       this.bounds.radius = p.size * 1.64;
       if (!this.frustum.intersectsSphere(this.bounds)) continue;
@@ -823,6 +910,9 @@ export class Effects {
       if (p.kind === flame) {
         scale = p.size * (0.4 + 0.84 * (1 - Math.exp(-a * 11)) - 0.38 * a * a);
         alpha = 1 - T.MathUtils.smoothstep(a, 0.51, 1);
+      } else if (p.kind === jet) {
+        scale = p.size * (0.22 + 1.12 * (1 - Math.exp(-a * 6)));
+        alpha = 0.96 * (1 - T.MathUtils.smoothstep(a, 0.22, 1));
       } else if (p.kind === wave) {
         scale = p.size * (0.18 + 0.82 * (1 - (1 - a) ** 2));
         alpha = 0.73 * (1 - a);
@@ -845,8 +935,21 @@ export class Effects {
         d.rotation.set(-Math.PI / 2, 0, p.seed, "XYZ");
       } else {
         d.quaternion.copy(camera.quaternion);
-        d.rotateZ(((p.seed % 2) - 1) * (0.46 + a * 1.09));
-        d.scale.y *= p.kind === sand ? 0.63 : p.kind === flame ? 1.27 : 1.04;
+        if (p.kind === jet) {
+          // Project the flight direction onto the camera plane. End-on
+          // streaks foreshorten as the player slews past the blast.
+          const side = view[0] * p.vx + view[4] * p.vy + view[8] * p.vz;
+          const up = view[1] * p.vx + view[5] * p.vy + view[9] * p.vz;
+          const projection =
+            Math.hypot(side, up) /
+            Math.max(0.001, Math.hypot(p.vx, p.vy, p.vz));
+          d.rotateZ(Math.atan2(-side, up));
+          d.scale.x *= 0.23 + a * 0.24;
+          d.scale.y *= 0.27 + projection * 0.84;
+        } else {
+          d.rotateZ(((p.seed % 2) - 1) * (0.46 + a * 1.09));
+          d.scale.y *= p.kind === sand ? 0.63 : p.kind === flame ? 1.27 : 1.04;
+        }
       }
       d.updateMatrix();
       this.clouds.setMatrixAt(count, d.matrix);

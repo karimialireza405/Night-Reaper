@@ -1,0 +1,106 @@
+{
+  "environment": {
+    "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36",
+    "device": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "viewport": [
+      854,
+      480
+    ],
+    "buffer": [
+      529,
+      298
+    ],
+    "preset": "Low",
+    "mode": "WHOT"
+  },
+  "samples": [
+    {
+      "phase": "idle",
+      "n": 10,
+      "elapsedMs": 6220,
+      "fps": 1.61,
+      "draws": 30,
+      "triangles": 342159,
+      "particles": 0,
+      "debris": 0,
+      "geometries": 39,
+      "textures": 15,
+      "programs": 22,
+      "heapMiB": 31.38
+    },
+    {
+      "phase": "impact",
+      "n": 10,
+      "elapsedMs": 6231,
+      "fps": 1.6,
+      "draws": 32,
+      "triangles": 343437,
+      "particles": 33,
+      "debris": 16,
+      "geometries": 39,
+      "textures": 15,
+      "programs": 22,
+      "heapMiB": 32.42
+    },
+    {
+      "phase": "overlap-1",
+      "n": 4,
+      "elapsedMs": 2682,
+      "fps": 1.49,
+      "draws": 32,
+      "triangles": 357542,
+      "particles": 368,
+      "debris": 353,
+      "geometries": 39,
+      "textures": 15,
+      "programs": 22,
+      "heapMiB": 32.55
+    },
+    {
+      "phase": "overlap-2",
+      "n": 4,
+      "elapsedMs": 3284,
+      "fps": 1.22,
+      "draws": 32,
+      "triangles": 370529,
+      "particles": 705,
+      "debris": 570,
+      "geometries": 39,
+      "textures": 15,
+      "programs": 22,
+      "heapMiB": 32.63
+    },
+    {
+      "phase": "overlap-3",
+      "n": 4,
+      "elapsedMs": 3674,
+      "fps": 1.09,
+      "draws": 32,
+      "triangles": 380557,
+      "particles": 1002,
+      "debris": 570,
+      "geometries": 39,
+      "textures": 15,
+      "programs": 22,
+      "heapMiB": 32.69
+    },
+    {
+      "phase": "cooled",
+      "n": 4,
+      "elapsedMs": 2500,
+      "fps": 1.6,
+      "draws": 31,
+      "triangles": 371810,
+      "particles": 0,
+      "debris": 0,
+      "geometries": 39,
+      "textures": 15,
+      "programs": 22,
+      "heapMiB": 32.71
+    }
+  ],
+  "removed": {
+    "geometries": 3,
+    "textures": 1
+  }
+}

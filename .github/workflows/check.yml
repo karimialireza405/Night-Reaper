@@ -1,20 +1,32 @@
 name: Check game
-on: [push, pull_request]
+on:
+  push:
+    branches: ['**']
+  pull_request:
 permissions:
   contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run build
+      - run: cmp dist/index.html dist/Night-Reaper.html
+      - name: Exercise packaged HTML offline
+        env:
+          CHROMIUM: /usr/bin/google-chrome
+        run: npm run smoke
       - uses: actions/upload-artifact@v4
         with:
           name: Night-Reaper
-          path: dist/index.html
+          path: dist/Night-Reaper.html
+          if-no-files-found: error

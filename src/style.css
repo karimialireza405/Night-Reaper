@@ -909,6 +909,7 @@ input {
   top: 51px;
 }
 .classic .mission p {
+  white-space: nowrap;
   font-size: 11px;
   margin: 3px 0;
 }
@@ -1008,7 +1009,7 @@ body:not(.classic) .gun em {
     gap: 0;
   }
   .classic .mission {
-    width: 145px;
+    width: 172px;
   }
   .classic #stats {
     top: 16%;
@@ -1086,5 +1087,40 @@ body:not(.classic) .gun span {
   .classic #stats {
     top: 16%;
     width: 80%;
+  }
+}
+
+@media (pointer: coarse) {
+  .classic #vision,
+  .classic #tactical {
+    min-width: 46px;
+  }
+  .classic #zoom button {
+    width: 38px;
+    height: 38px;
+  }
+  .classic .gun {
+    min-height: clamp(29px, 8vh, 39px);
+  }
+  .classic .gun.active {
+    text-shadow:
+      0 0 3px #000,
+      0 1px 5px #000;
+  }
+}
+@media (max-width: 360px) {
+  .classic #tactical {
+    left: 74px;
+  }
+  .classic time {
+    left: 52%;
+  }
+  .classic #guns {
+    left: 6px;
+  }
+}
+@media (max-height: 360px) {
+  .classic .gun {
+    min-height: 26px;
   }
 }

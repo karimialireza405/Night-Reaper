@@ -17,7 +17,7 @@ function boot() {
   const sensor = new Sensor(world);
   const { scene, camera, renderer } = sensor;
   const weather = terrain(scene);
-  palms(scene);
+  const cullPalms = palms(scene);
   const base = buildings(scene),
     army = units(scene, base);
   const game = new Mission([...base, ...army.items]);
@@ -135,7 +135,19 @@ function boot() {
       }
     } else if (audio.ctx) audio.start();
   }
-  el("pause").onclick = el("help").onclick = () => togglePause(true);
+  function openPause() {
+    if (!paused) togglePause(true);
+  }
+  el("pause").onclick = el("help").onclick = openPause;
+  // Chromium may suppress a compatibility click after panning the canvas.
+  // Handle a touch release inside the pause control exactly once.
+  el("pause").onpointerup = (e) => {
+    if (
+      e.pointerType === "touch" &&
+      el("pause").contains(document.elementFromPoint(e.clientX, e.clientY))
+    )
+      openPause();
+  };
   el("resume").onclick = () => {
     if (game.ended) {
       game.freePlay = true;
@@ -153,6 +165,7 @@ function boot() {
   });
   let zoomAnchor: T.Vector2 | undefined;
   function changeZoom(amount: number, anchor?: T.Vector2) {
+    if (chasing) return;
     desired = clamp(desired * Math.exp(amount), 1, 30);
     zoomAnchor = anchor;
   }
@@ -209,7 +222,7 @@ function boot() {
   world.oncontextmenu = (e) => e.preventDefault();
   world.onwheel = (e) => {
     e.preventDefault();
-    if (!paused)
+    if (!paused && !chasing)
       changeZoom(
         -Math.sign(e.deltaY) * 0.18,
         new T.Vector2(
@@ -239,7 +252,7 @@ function boot() {
     }
   };
   world.onpointermove = (e) => {
-    if (paused) return;
+    if (paused || chasing) return;
     if (drag && drag.id === e.pointerId) {
       const dx = e.clientX - drag.x,
         dy = e.clientY - drag.y;
@@ -277,12 +290,12 @@ function boot() {
   };
   el("touch").onpointerup = () => (holding = false);
   window.onpointercancel = () => {
-    holding = false;
+    single = holding = false;
     drag = null;
   };
   window.onblur = () => {
     keys.clear();
-    holding = false;
+    single = holding = false;
     drag = null;
   };
   window.onkeydown = (e) => {
@@ -296,7 +309,7 @@ function boot() {
     if (e.code === "Space") {
       e.preventDefault();
       audio.start();
-      single = true;
+      single = !chasing;
     }
     if (e.code === "KeyR") reload();
     if (e.code === "KeyM") sound();
@@ -363,7 +376,7 @@ function boot() {
     const dx = key("KeyD", "ArrowRight") - key("KeyA", "ArrowLeft");
     const dy = key("KeyS", "ArrowDown") - key("KeyW", "ArrowUp");
     const speed = (dt * (keys.has("ShiftLeft") ? 320 : 158)) / zoom;
-    pan(dx * speed, dy * speed);
+    if (!chasing) pan(dx * speed, dy * speed);
     camera.position.set(
       focus.x + 268 * Math.sin(angle),
       151 + Math.sin(time * 0.084) * 1.24,
@@ -400,9 +413,18 @@ function boot() {
     flight.step(dt, trail, impact);
     if (!chasing && (single || holding || keys.has("Space"))) shoot();
     single = false;
-    chasing = flight.chase(camera);
+    chasing = !game.ended && flight.chase(camera);
+    if (chasing) {
+      holding = false;
+      keys.delete("Space");
+      drag = null;
+    }
     for (const site of base)
       if (site.update(dt, dust)) renderer.shadowMap.needsUpdate = true;
+    cullPalms(
+      camera,
+      renderer.shadowMap.enabled && renderer.shadowMap.needsUpdate,
+    );
     army.update(dt, time, camera, quality.selectedIndex);
     fx.update(dt, camera, sensor.mode < 2, quality.selectedIndex);
     audio.update(fx.stats.fires);
@@ -432,7 +454,7 @@ function boot() {
   // from the distributable single file.
   if (import.meta.env.DEV && new URLSearchParams(location.search).has("qa")) {
     Object.assign(window, {
-      simulation: { game, army, base, sensor, fx, flight, focus },
+      simulation: { game, army, base, sensor, fx, flight, focus, audio },
     });
   }
   let last = 0,

@@ -1,11 +1,18 @@
 import { defineConfig } from "vite";
 import { viteSingleFile } from "vite-plugin-singlefile";
-import { readFileSync } from "node:fs";
+import { copyFileSync, readFileSync } from "node:fs";
 
 export default defineConfig({
   base: "./",
   plugins: [
     viteSingleFile(),
+    {
+      name: "standalone",
+      apply: "build",
+      closeBundle() {
+        copyFileSync("dist/index.html", "dist/Night-Reaper.html");
+      },
+    },
     {
       name: "bundle-licenses",
       transformIndexHtml(html) {

@@ -202,7 +202,7 @@ function contact() {
   });
 }
 
-export function palms(scene: THREE.Scene): void {
+export function palms(scene: THREE.Scene) {
   let seed = 18579;
   const rand = () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -330,4 +330,47 @@ export function palms(scene: THREE.Scene): void {
   leaves.castShadow = stems.castShadow = true;
   leaves.receiveShadow = stems.receiveShadow = true;
   scene.add(stems, leaves, bases);
+
+  // Compact the shared instance buffers only when a tree enters/leaves
+  // the view. Shadow refreshes need the full stand, including offscreen trees.
+  const frustum = new THREE.Frustum(),
+    vp = new THREE.Matrix4();
+  const bounds = new THREE.Sphere(new THREE.Vector3(), 12);
+  const matrices = stems.instanceMatrix.array.slice();
+  const colors = leaves.instanceColor!.array.slice();
+  const visible = new Int16Array(positions.length).fill(-1);
+  for (const mesh of [stems, leaves]) {
+    mesh.frustumCulled = false;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  }
+  return (camera: THREE.Camera, shadowPass: boolean) => {
+    frustum.setFromProjectionMatrix(
+      vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+    );
+    let count = 0,
+      dirty = false;
+    for (let i = 0; i < positions.length; i++) {
+      const [x, z] = positions[i];
+      bounds.center.set(x, 8, z);
+      if (!shadowPass && !frustum.intersectsSphere(bounds)) continue;
+      if (visible[count] !== i) {
+        visible[count] = i;
+        dirty = true;
+        const transform = matrices.subarray(i * 16, i * 16 + 16);
+        stems.instanceMatrix.array.set(transform, count * 16);
+        leaves.instanceMatrix.array.set(transform, count * 16);
+        leaves.instanceColor!.array.set(
+          colors.subarray(i * 3, i * 3 + 3),
+          count * 3,
+        );
+      }
+      count++;
+    }
+    stems.count = leaves.count = count;
+    if (dirty)
+      stems.instanceMatrix.needsUpdate =
+        leaves.instanceMatrix.needsUpdate =
+        leaves.instanceColor!.needsUpdate =
+          true;
+  };
 }

@@ -72,3 +72,36 @@ test("Every weapon reloads independently. Destroyed APCs score once without adva
   mission.step(9);
   assert(mission.guns.every((g, i) => g.ammo === weapons[i].capacity));
 });
+
+test("Both launch models appear immediately and chase framing stays finite throughout flight", () => {
+  for (const gun of [3, 4]) {
+    const scene = new Scene(),
+      flight = new Flight(scene),
+      camera = new PerspectiveCamera();
+    camera.position.set(182, 151, 204);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+    flight.launch(gun, camera, new Vector3(0, 0, 0));
+    const visible = () => scene.children.filter((m) => m.isGroup && m.visible);
+    assert.equal(visible().length, 1);
+    flight.following = true;
+    for (let i = 0; i < 60; i++) {
+      assert(flight.chase(camera));
+      assert(camera.projectionMatrix.elements.every(Number.isFinite));
+      const projected = visible()[0].position.clone().project(camera);
+      assert(Math.abs(projected.x) < 0.8 && Math.abs(projected.y) < 0.8);
+      flight.step(
+        weapons[gun].flight / 60,
+        () => {},
+        () => {},
+      );
+    }
+    flight.step(
+      0.01,
+      () => {},
+      () => {},
+    );
+    assert.equal(flight.chase(camera), false);
+    assert.equal(visible().length, 0);
+  }
+});

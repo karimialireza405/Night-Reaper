@@ -14,9 +14,13 @@ void main(){
     vec2 p=vec2(.21)+vec2(float(i),float(j))*.29;
     mean+=dot(textureLod(feed,p,lod).rgb,vec3(.27,.58,.15))/9.;
   }
-  float old=texture2D(history,vec2(.5)).r;
+  // Store the fractional part separately so sub-frame metering changes
+  // survive repeated passes on an 8-bit target.
+  vec2 prev=texture2D(history,vec2(.5)).rg;
+  float old=prev.x+prev.y/255.;
   float rate=mean>old?5.8:1.75;
-  gl_FragColor=vec4(mix(old,mean,1.-exp(-dt*rate)),0.,0.,1.);
+  float value=mix(old,mean,1.-exp(-dt*rate))*255.;
+  gl_FragColor=vec4(floor(value)/255.,fract(value),0.,1.);
 }`;
 
 export const optics = `
@@ -47,7 +51,8 @@ void main(){
   vec3 nearBlur=textureLod(feed,uv,1.18).rgb;
   vec3 medium=textureLod(feed,uv,2.52).rgb;
   vec3 wide=textureLod(feed,uv,4.24).rgb;
-  float measured=texture2D(history,vec2(.5)).r;
+  vec2 meter=texture2D(history,vec2(.5)).rg;
+  float measured=meter.x+meter.y/255.;
   float flare=muzzle*pow(max(0.,1.-length(v*vec2(1.,1.22))),4.);
   vec3 col;
   if(mode==3){
@@ -70,14 +75,18 @@ void main(){
       col*=1.-.74*r;
     }else{
       float gain=clamp(.27/(measured+.092),.64,1.48);
-      float contrast=(y-local)*.19;
+      float contrast=(y-local)*.12+(y-lum(medium))*.105;
       float a=max(0.,(y+contrast-.026)*gain);
       // The shoulder rolls off on hot engines while preserving flame contours.
-      float s=1.-exp(-a*2.35);
-      s+=glow*.57+.11*max(0.,y-.63)+flash*.24+flare;
+      float halo=glow*.37+max(0.,local-.23)*.085;
+      float s=1.-exp(-a*2.19);
+      s+=(halo+flash*.18+flare)*(1.-s);
+      s+=.065*smoothstep(.57,1.,y);
+      float fixedGrain = hash(floor(gl_FragCoord.xy*.55))-.5;
+      s+=.028*fixedGrain+.006*sin(row*.087+time*4.);
       if(mode==1)s=1.-s;
       col=mix(vec3(.032,.039,.045),vec3(.97,.989,1.),clamp(s,0.,1.));
-      col+=noise*(classic?.091:.056)+band*.018+sin(row*2.73)*.011;
+      col+=noise*(classic?.078:.052)+band*.018+sin(row*2.73)*.011;
     }
   }
   gl_FragColor=vec4(col*(1.-.54*r),1.);

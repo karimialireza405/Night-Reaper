@@ -29,7 +29,10 @@ function model(heavy: boolean) {
     roughness: 0.48,
   });
   const black = new T.MeshStandardMaterial({ color: 0x35312b });
-  const hot = new T.MeshBasicMaterial({ color: 0xffe8a7 });
+  const band = new T.MeshStandardMaterial({
+    color: heavy ? 0xcd8240 : 0xb9a045,
+    roughness: 0.8,
+  });
   function part(geo: T.BufferGeometry, mat: T.Material, z: number) {
     const piece = new T.Mesh(geo, mat);
     piece.position.z = z;
@@ -47,15 +50,56 @@ function model(heavy: boolean) {
     black,
     -1.15,
   );
-  for (let i = 0; i < 2; i++) {
-    part(new T.BoxGeometry(1.13, 0.052, 0.5), paint, -0.85).rotation.z =
-      (i * Math.PI) / 2;
-    part(new T.BoxGeometry(0.78, 0.041, 0.19), black, 0.61).rotation.z =
-      (i * Math.PI) / 2;
+  // Swept silhouette and a recessed nozzle for the close tracking shot.
+  const stripe = new T.CylinderGeometry(0.243, 0.244, 0.09, 16).rotateX(
+    Math.PI / 2,
+  );
+  for (const z of [0.77, 0.94]) part(stripe, band, z);
+  const fin = new T.Shape();
+  fin.moveTo(0.21, -0.37);
+  fin.lineTo(heavy ? 0.74 : 0.61, -0.48);
+  fin.lineTo(heavy ? 0.74 : 0.61, -0.23);
+  fin.lineTo(0.22, 0.39);
+  fin.closePath();
+  const vane = new T.ExtrudeGeometry(fin, {
+    depth: 0.027,
+    bevelEnabled: false,
+  }).rotateX(Math.PI / 2);
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2 + Math.PI / 4;
+    part(vane, paint, -0.83).rotation.z = a;
+    const front = part(vane, black, 0.4);
+    front.rotation.z = a;
+    front.scale.set(0.74, 0.74, 0.5);
   }
-  part(new T.ConeGeometry(0.196, 1.9, 10).rotateX(-Math.PI / 2), hot, -2.14);
+  part(
+    new T.CylinderGeometry(0.17, 0.21, 0.24, 16).rotateX(Math.PI / 2),
+    black,
+    -1.34,
+  );
+  const exhaust = new T.Group();
+  exhaust.position.z = -1.45;
+  for (let i = 0; i < 3; i++) {
+    const length = [1.54, 2.38, 3.8][i];
+    const plume = new T.Mesh(
+      new T.CylinderGeometry(0.13 + i * 0.05, 0.009, length, 12).rotateX(
+        Math.PI / 2,
+      ),
+      new T.MeshBasicMaterial({
+        color: [0xfffad6, 0xffac50, 0xff7432][i],
+        transparent: true,
+        blending: T.AdditiveBlending,
+        opacity: [0.97, 0.61, 0.25][i],
+        depthWrite: false,
+        fog: false,
+      }),
+    );
+    plume.position.z = -length * 0.5;
+    exhaust.add(plume);
+  }
+  group.add(exhaust);
   group.scale.setScalar(heavy ? 1.38 : 1);
-  return group;
+  return { group, exhaust };
 }
 
 export class Flight {
@@ -75,8 +119,8 @@ export class Flight {
   constructor(scene: T.Scene) {
     this.tracers.count = 0;
     this.tracers.frustumCulled = false;
-    for (const m of this.missiles) m.visible = false;
-    scene.add(this.tracers, ...this.missiles);
+    for (const m of this.missiles) m.group.visible = false;
+    scene.add(this.tracers, ...this.missiles.map((m) => m.group));
   }
   launch(
     gun: number,
@@ -88,7 +132,7 @@ export class Flight {
     const start = camera.position.clone().addScaledVector(side, -12);
     start.y -= 6;
     this.muzzle = [0.09, 0.16, 0.28, 0.18, 0.32][gun];
-    this.active.push({
+    const shot = {
       gun,
       start,
       position: start.clone(),
@@ -96,7 +140,18 @@ export class Flight {
       side,
       elapsed: 0,
       lock: gun === 3 ? lock : undefined,
-    });
+    };
+    this.active.push(shot);
+    if (gun >= 3) this.pose(shot, 0);
+  }
+  private pose(s: Shot, t: number) {
+    const { group, exhaust } = this.missiles[s.gun - 3];
+    group.visible = t < 1;
+    group.position.copy(s.position);
+    group.lookAt(positionAt(s, t + 0.01, this.next));
+    group.rotateZ(t * (s.gun === 4 ? 1.8 : 3.6));
+    exhaust.scale.z =
+      1 + 0.22 * Math.sin(138 * s.elapsed) + 0.1 * Math.cos(234 * s.elapsed);
   }
   step(
     dt: number,
@@ -117,10 +172,7 @@ export class Flight {
       }
       positionAt(s, t, s.position);
       if (s.gun >= 3) {
-        const m = this.missiles[s.gun - 3];
-        m.visible = t < 1;
-        m.position.copy(s.position);
-        m.lookAt(positionAt(s, t + 0.01, this.next));
+        this.pose(s, t);
         // Sample by path progress, so a dropped frame doesn't break the wake.
         for (
           let k = Math.floor(prev * 128) + 1;
@@ -149,21 +201,31 @@ export class Flight {
   }
   chase(camera: T.PerspectiveCamera) {
     if (!this.following) return false;
-    const s = this.active
-      .slice()
-      .reverse()
-      .find((s) => s.gun >= 3);
+    let s: Shot | undefined;
+    for (let i = this.active.length - 1; i >= 0; i--) {
+      if (this.active[i].gun >= 3) {
+        s = this.active[i];
+        break;
+      }
+    }
     if (!s) return false;
     const t = s.elapsed / weapons[s.gun].flight;
     positionAt(s, t + 0.015, this.next);
     this.axis.subVectors(this.next, s.position).normalize();
+    // Swing clear of the plume, then lift away to keep the impact in frame.
+    const lift = T.MathUtils.smoothstep(t, 0.68, 1);
+    const heavy = s.gun === 4;
+    const span = Math.sin(Math.PI * t);
     camera.position
       .copy(s.position)
-      .addScaledVector(this.axis, -16)
-      .addScaledVector(s.side, 4);
-    camera.position.y += 5;
-    camera.lookAt(this.next.addScaledVector(this.axis, 8));
-    camera.fov = 52;
+      .addScaledVector(this.axis, -(heavy ? 12 : 10) - 6 * lift)
+      .addScaledVector(s.side, (heavy ? -1 : 1) * (5.2 + span * 2.7));
+    camera.position.y += 3.8 + lift * 6;
+    camera.lookAt(
+      this.next.copy(s.position).addScaledVector(this.axis, 3.4 + lift * 4),
+    );
+    camera.rotateZ((heavy ? -0.055 : 0.075) * span);
+    camera.fov = 49 - 6 * span + lift * 7;
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     return true;

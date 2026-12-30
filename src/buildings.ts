@@ -207,6 +207,21 @@ class Batch {
     this.geometry = geometry;
     this.material = material;
   }
+  // Lowest support of the transformed primitive relative to its local origin.
+  // Box support is the projection onto the vertical axis of all three edges.
+  // For a cylinder, the two radial axes contribute a single ellipse.
+  support(m: THREE.Matrix4) {
+    const { 1: a, 5: b, 9: c } = m.elements;
+    if (this.geometry instanceof THREE.CylinderGeometry)
+      return (Math.hypot(a, c) + Math.abs(b)) * 0.5;
+    if (this.geometry instanceof THREE.LatheGeometry) {
+      // The dish is a paraboloid, with its vertex at the origin.
+      const offset = Math.hypot(a, c);
+      const r = b > 0 ? Math.min(0.5, offset / (1.68 * b)) : 0.5;
+      return r * (offset - 0.84 * b * r);
+    }
+    return (Math.abs(a) + Math.abs(b) + Math.abs(c)) * 0.5;
+  }
   part(
     matrix: THREE.Matrix4,
     paint: number,
@@ -323,6 +338,13 @@ export function buildings(scene: THREE.Scene): Building[] {
     const model: Part[] = [],
       ruins: Part[] = [];
     let rubble = false;
+    // Keep detail variation separate from the district layout seed.
+    let wearSeed = Math.imul(x + 257, 7151) + z;
+    const wear = () =>
+      (wearSeed = (Math.imul(wearSeed, 1664525) + 1013904223) >>> 0) /
+      4294967296;
+    const variant = Math.floor(wear() * 4);
+    const patina = 0.73 + wear() * 0.48;
 
     function piece(
       shape: Batch,
@@ -350,7 +372,18 @@ export function buildings(scene: THREE.Scene): Building[] {
       transform.rotation.set(rx, ry, rz);
       transform.scale.set(width, height, depth);
       transform.updateMatrix();
+      // Keep irregular fragments grounded after rotation so that their
+      // broad sides stay visible above the concrete foundation.
+      if (rubble && width > 0.7 && shape === cube) {
+        transform.matrix.elements[13] = Math.max(
+          y,
+          shape.support(transform.matrix) + 0.08,
+        );
+      }
       const part = shape.part(transform.matrix.clone(), color, rubble, role);
+      if (role === "wall" || role === "roof") {
+        part.color.multiplyScalar(patina * (0.86 + 0.25 * wear()));
+      }
       (rubble ? ruins : model).push(part);
     }
     function box(
@@ -637,27 +670,46 @@ export function buildings(scene: THREE.Scene): Building[] {
           );
           box(paint, side * w * 0.5, eave / 2, v, 0.3, eave, 0.31);
         }
-        for (const v of [-d / 4, d / 4]) {
+        // Ventilator banks alternate with lighter skylights on sheet roofs.
+        const skylights =
+          variant === 1 ? [-0.31 * d, 0, 0.31 * d] : [-d / 4, d / 4];
+        for (const v of skylights) {
+          const run = (variant === 1 ? 0.22 : 0.35) * d;
+          const offset = variant === 3 ? 0.34 : 0.28;
           box(
             iron,
-            side * w * 0.28,
-            h - rise * 0.56 + 0.29,
+            side * w * offset,
+            h - rise * (offset * 2) + 0.29,
             v,
             1.82,
             0.33,
-            d * 0.35,
+            run,
             angle,
           );
           box(
-            0x9daeb0,
-            side * w * 0.28,
-            h - rise * 0.56 + 0.48,
+            variant === 0 ? 0x41586a : 0x9daeb0,
+            side * w * offset,
+            h - rise * (offset * 2) + 0.48,
             v,
             1.48,
             0.1,
-            d * 0.33,
+            run - 0.24,
             angle,
           );
+          if (variant === 0 || variant === 2) {
+            for (const near of [-0.29, 0, 0.29]) {
+              box(
+                pipe,
+                side * w * offset,
+                h - rise * offset * 2 + 0.55,
+                v + run * near,
+                1.67,
+                0.055,
+                0.09,
+                angle,
+              );
+            }
+          }
         }
         box(iron, side * (w / 2 + 0.24), eave, 0, 0.26, 0.4, d + 0.84);
       }
@@ -684,7 +736,9 @@ export function buildings(scene: THREE.Scene): Building[] {
         }
       }
       if (kind === "Hangar") crates(w * 0.422, d / 2 + 1.23);
-      for (const v of [-d * 0.37, 0, d * 0.37]) {
+      for (const v of variant === 1
+        ? [-d * 0.25, d * 0.25]
+        : [-d * 0.37, 0, d * 0.37]) {
         cylinder(iron, 0, h + 0.43, v, 1.36, 0.74);
         cylinder(pipe, 0, h + 0.88, v, 1.63, 0.24);
       }
@@ -971,8 +1025,16 @@ export function buildings(scene: THREE.Scene): Building[] {
           for (const side of [-1, 1])
             box(trim, side * 4.4, 1.5, 13, 0.4, 3, 0.4);
         } else {
-          box(iron, 0, base + 0.62, 0, 5, 0.83, 3.4);
-          box(pipe, 0, base + 1.1, 0, 5.48, 0.22, 3.85);
+          const ventX = (variant - 1.5) * 2;
+          box(iron, ventX, base + 0.62, 0, 5, 0.83, 3.4);
+          box(pipe, ventX, base + 1.1, 0, 5.48, 0.22, 3.85);
+          if (variant % 2 === 0) {
+            for (let i = 0; i < 5; i++) {
+              const u = (ventX > 0 ? -1 : 1) * (2.8 + i * 1.4);
+              box(iron, u, base + 0.24, 0, 1.46, 0.14, 5.3);
+              box(0x46525b, u, base + 0.37, 0, 1.32, 0.1, 5.12);
+            }
+          } else stencil(ventX > 0 ? -5 : 5, base + 0.2, -2);
         }
       }
     }
@@ -980,18 +1042,15 @@ export function buildings(scene: THREE.Scene): Building[] {
     const steel = ["Radar", "Relay", "Fuel tank", "Control tower"].includes(
       kind,
     );
-    // Keep detail variation separate from the district layout seed.
-    let wearSeed = Math.imul(x + 257, 7151) + z;
-    const wear = () =>
-      (wearSeed = (Math.imul(wearSeed, 1664525) + 1013904223) >>> 0) /
-      4294967296;
     // Jagged wall stumps and reinforcement persist under the fallen panels.
     if (!steel)
       for (const side of [-1, 1]) {
-        const corner = side * w * 0.46;
-        for (let j = 0; j < 4; j++) {
-          const height = (0.11 + wear() * 0.32) * Math.min(h, 10);
-          const v = side * d * (0.39 - j * 0.15);
+        const corner = side * w * 0.47;
+        const jagged = wear() < 0.5 ? 1 : -1;
+        const n = 2 + Math.floor(wear() * 4);
+        for (let j = 0; j < n; j++) {
+          const height = (0.15 + wear() * 0.41) * Math.min(h, 10);
+          const v = jagged * d * (0.39 - j * 0.15);
           box(
             0x5c5148,
             corner,
